@@ -7,7 +7,7 @@ export const LINKS = {
   sentinel: (mint: string) => `https://avoid-sentinel-production.up.railway.app/#/?mint=${mint}`,
   hindsight: (wallet: string) => `https://wallet-hindsight-production.up.railway.app/#/?wallet=${wallet}`,
   self: (wallet: string) => `https://repeat-winners-production.up.railway.app/#/wallet/${wallet}`,
-  ledger: "https://long-tail-ledger-production.up.railway.app/",
+  jupiter: (mint: string) => `https://jup.ag/swap/SOL-${mint}`,
 };
 
 function tokenIndex(r: Results) {
@@ -22,7 +22,7 @@ function pick(r: Results, ids: Iterable<string>): Record<string, Receipt> {
   return out;
 }
 
-function meta(r: Results) {
+export function meta(r: Results) {
   return {
     dataAsOf: r.dataAsOf,
     expiresAt: r.expiresAt,
@@ -40,13 +40,12 @@ function row(w: WalletOut, tokens: Map<string, { symbol: string }>) {
     name: w.name,
     winCount: w.winCount,
     winsRealizedUsd: w.winsRealizedUsd,
-    winTrades: w.winTrades,
     topWins: w.wins.slice(0, 6).map((x) => ({ mint: x.token, symbol: tokens.get(x.token)?.symbol ?? null, realizedUsd: x.realizedUsd })),
     record: w.record ? { totalTokens: w.record.totalTokens, inProfit: w.record.inProfit, inLoss: w.record.inLoss, shareInProfit: w.record.shareInProfit, realizedUsd: w.record.realizedUsd, partial: w.record.partial } : null,
+    labels: w.labels.map((l) => ({ label: l.label, text: l.text, given: l.given, skipped: l.skipped })),
     holdingsValueUsd: w.holdings ? w.holdings.items.reduce((s, h) => s + h.valueUsd, 0) : null,
     flags: w.flags.map((f) => f.rule),
-    flagStatements: w.flags.map((f) => shortStatement(f)),
-    highActivity: w.highActivity,
+    flagStatements: w.flags.map((f) => ({ ruleText: f.ruleText, statement: shortStatement(f) })),
     enriched: w.enriched,
   };
 }
@@ -56,18 +55,24 @@ export function leaderboardView(r: Results) {
   const histogram = Object.entries(r.winCountHistogram).map(([k, v]) => ({ wins: Number(k), wallets: v })).sort((a, b) => a.wins - b.wins);
   return {
     ...meta(r),
-    counts: { tokens: r.universe.length, traderRows: r.traderRows, distinctWallets: r.distinctWallets, people: r.peopleCount, highActivity: r.highActivityCount, excluded: r.excluded.length },
+    counts: { tokens: r.universe.length, traderRows: r.traderRows, distinctWallets: r.distinctWallets, candidates: r.candidates, repeatWinners: r.wallets.length, infrastructure: r.infrastructure.length },
     params: { minProfitUsd: r.params.minProfitUsd, minWinningTokens: r.params.minWinningTokens, enrichTop: r.params.enrichTop },
     flagCounts: r.flagCounts,
+    labelCounts: r.labelCounts,
+    infraCounts: r.infraCounts,
     histogram,
-    people: r.wallets.filter((w) => !w.highActivity).map((w) => row(w, tokens)),
-    highActivity: r.wallets.filter((w) => w.highActivity).map((w) => row(w, tokens)),
+    winners: r.wallets.map((w) => row(w, tokens)),
+    infrastructure: r.infrastructure.map((i) => ({ address: i.address, label: i.label, type: i.type, winCount: i.winCount, winsRealizedUsd: i.winsRealizedUsd, reasons: i.verdicts.map((v) => v.reason) })),
   };
 }
 
 export function walletView(r: Results, address: string) {
   const w = r.wallets.find((x) => x.address === address);
-  if (!w) return null;
+  if (!w) {
+    const i = r.infrastructure.find((x) => x.address === address);
+    if (!i) return null;
+    return { ...meta(r), infrastructure: i, receipts: pick(r, i.receiptIds), links: { hindsight: LINKS.hindsight(address), solscan: `https://solscan.io/account/${address}` } };
+  }
   const tokens = tokenIndex(r);
   for (const h of w.holdings?.items ?? []) if (!tokens.has(h.mint)) tokens.set(h.mint, { symbol: h.symbol ?? "", name: h.name ?? "" });
   for (const l of w.record?.biggestLosses ?? []) if (!tokens.has(l.mint)) tokens.set(l.mint, { symbol: l.symbol ?? "", name: "" });
@@ -75,7 +80,7 @@ export function walletView(r: Results, address: string) {
   for (const x of [...w.wins, ...w.otherAppearances]) ids.add(x.receiptId);
   for (const id of w.record?.receiptIds ?? []) ids.add(id);
   for (const id of w.holdings?.receiptIds ?? []) ids.add(id);
-  for (const c of w.earlyChecks) c.receiptIds.forEach((id) => ids.add(id));
+  for (const b of w.behaviour) b.receiptIds.forEach((id) => ids.add(id));
   for (const f of w.flags) f.facts.forEach((x) => x.receiptIds.forEach((id) => ids.add(id)));
   return {
     ...meta(r),
@@ -90,7 +95,6 @@ export function walletView(r: Results, address: string) {
 
 export function heldNowView(r: Results) {
   const byAddr = new Map(r.wallets.map((w) => [w.address, w]));
-  const enriched = r.wallets.filter((w) => w.holdings && !w.highActivity).length;
   const rows = r.heldNow.slice(0, 60).map((h) => ({
     mint: h.mint,
     symbol: h.symbol,
@@ -105,23 +109,33 @@ export function heldNowView(r: Results) {
   }));
   const ids = new Set<string>();
   rows.forEach((x) => x.holders.forEach((h) => h.receiptIds.forEach((id) => ids.add(id))));
-  return { ...meta(r), walletsRead: enriched, minHoldingUsd: r.params.minHoldingUsd, minHoldingLiquidityUsd: r.params.minHoldingLiquidityUsd, rows, receipts: pick(r, ids) };
+  return { ...meta(r), walletsRead: r.wallets.filter((w) => w.holdings).length, minHoldingUsd: r.params.minHoldingUsd, minHoldingLiquidityUsd: r.params.minHoldingLiquidityUsd, rows, receipts: pick(r, ids) };
 }
 
-export function methodView(r: Results) {
+export function methodView(r: Results, trackRecord: unknown) {
   const ids = new Set(r.universe.map((u) => u.receiptId));
-  for (const u of r.universe) ids.add(u.receiptId);
   return {
     ...meta(r),
     params: r.params,
     rules: RULE_TEXT,
     disclaimer: DISCLAIMER,
     flagCounts: r.flagCounts,
-    counts: { tokens: r.universe.length, traderRows: r.traderRows, distinctWallets: r.distinctWallets, people: r.peopleCount, highActivity: r.highActivityCount },
+    labelCounts: r.labelCounts,
+    infraCounts: r.infraCounts,
+    counts: { tokens: r.universe.length, traderRows: r.traderRows, distinctWallets: r.distinctWallets, candidates: r.candidates, repeatWinners: r.wallets.length, infrastructure: r.infrastructure.length },
     callsByEndpoint: r.run.callsByEndpoint,
+    budgetReached: r.run.budgetReached,
     tokensFailed: r.run.tokensFailed,
     universe: r.universe,
-    excluded: r.excluded,
+    trackRecord,
     receipts: pick(r, ids),
   };
+}
+
+/** Suggested tokens for the home screen: the most held by repeat winners, then the largest scanned. */
+export function examplesView(r: Results) {
+  const held = r.heldNow.filter((h) => h.holders.length >= 2).slice(0, 4).map((h) => ({ mint: h.mint, symbol: h.symbol }));
+  const big = r.universe.slice(0, 6).map((u) => ({ mint: u.mint, symbol: u.symbol }));
+  const seen = new Set<string>();
+  return [...held, ...big].filter((x) => (seen.has(x.mint) ? false : (seen.add(x.mint), true))).slice(0, 6);
 }

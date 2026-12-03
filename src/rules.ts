@@ -9,8 +9,8 @@ export const PARAMS = {
   minProfitUsd: 1000,
   /** A repeat winner won on at least this many different tokens. */
   minWinningTokens: 3,
-  /** How many of the top-ranked repeat winners get a full record and holdings. */
-  enrichTop: 100,
+  /** At most this many repeat winners get a full record, holdings and trade scans (ranked first). */
+  enrichTop: 150,
   /** Holdings below this value are left out of "Held now". */
   minHoldingUsd: 50,
   /** Holdings in tokens whose pools hold less than this are left out (airdropped spam often shows a price but has no market). */
@@ -21,14 +21,8 @@ export const PARAMS = {
   earlyMinutes: 60,
   /** Rule 2: on at least this many winning tokens. */
   earlyMinTokens: 2,
-  /** Rule 2 is checked for at most this many winning tokens per wallet (largest wins first). */
-  earlyMaxTokensChecked: 6,
-  /** Activity rule: more buys and sells than this on the winning tokens combined. */
-  highActivityTrades: 10_000,
-  /** Activity rule: CoinGecko's record shows more different tokens traded than this. */
-  highActivityTokens: 2_000,
   /** Wallet record pages read (300 tokens per page). */
-  pnlMaxPages: 3,
+  pnlMaxPages: 4,
   /** Wallet holdings pages read (100 holdings per page). */
   balanceMaxPages: 2,
 } as const;
@@ -173,17 +167,6 @@ export function findRepeatWinners(
   }
   winners.sort((a, b) => b.winCount - a.winCount || b.winsRealizedUsd - a.winsRealizedUsd || a.address.localeCompare(b.address));
   return { winners, excluded, winCountHistogram };
-}
-
-/**
- * Accounts that trade like machines (routers, market makers, bots) are listed
- * separately, so the main list is about wallets that look like individual
- * traders. Returns the reason, or null.
- */
-export function highActivityReason(winTrades: number, totalTokens: number | null): string | null {
-  if (winTrades > PARAMS.highActivityTrades) return `${winTrades.toLocaleString("en-US")} buys and sells on its winning tokens (more than ${PARAMS.highActivityTrades.toLocaleString("en-US")})`;
-  if (totalTokens !== null && totalTokens > PARAMS.highActivityTokens) return `traded ${totalTokens.toLocaleString("en-US")} different tokens (more than ${PARAMS.highActivityTokens.toLocaleString("en-US")})`;
-  return null;
 }
 
 // ---------------- wallet record (walletPnl) ----------------

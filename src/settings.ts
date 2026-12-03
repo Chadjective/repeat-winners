@@ -33,14 +33,18 @@ export class RunCache extends DiskCache {
 export class CallCounter {
   calls = 0;
   readonly byEndpoint: Record<string, number> = {};
+  /** Called after each request is counted (the pipeline saves its state here). */
+  onCall?: () => void;
   wrap(inner: FetchLike = globalThis.fetch as unknown as FetchLike): FetchLike {
     return (url, init) => {
       this.calls++;
       const path = new URL(url).pathname.replace(/\/api\/v3/, "");
       const key = path
         .replace(/\/tokens\/[^/]+/, "/tokens/{token}")
-        .replace(/\/wallets\/[^/]+/, "/wallets/{wallet}");
+        .replace(/\/wallets\/[^/]+/, "/wallets/{wallet}")
+        .replace(/^\/coins\/(?!markets|list)[^/]+\//, "/coins/{id}/");
       this.byEndpoint[key] = (this.byEndpoint[key] ?? 0) + 1;
+      this.onCall?.();
       return inner(url, init);
     };
   }

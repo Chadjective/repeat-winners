@@ -1,32 +1,56 @@
 /**
- * Repeat Winners server: the website, a small JSON API over the latest result,
- * and the scheduled pipeline run. One process, so the product runs as a single
- * Railway service.
+ * Repeat Winners server: the website, a small JSON API, live token checks,
+ * and the scheduled pipeline run. One process, so the product runs as a
+ * single Railway service.
  *
  *   npm start
  *
  * Settings: PORT, COINGECKO_PRO_API_KEY, REPEAT_WINNERS_DATA_DIR (a persistent
  * volume in production). The pipeline runs on start when the stored result is
- * missing or due, then is checked every hour and re-run once the data is 23
- * hours old, so nothing shown is ever older than 24 hours.
+ * missing or due, is checked every hour, and re-runs once the data is 23 hours
+ * old, so nothing shown is ever older than 24 hours.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { settings } from "./settings.js";
+import { CoinGecko } from "../engine/src/coingecko.js";
+import { DiskCache, MAX_CACHE_AGE_MS } from "../engine/src/cache.js";
+import { HttpError } from "../engine/src/http.js";
+import { settings, CallCounter } from "./settings.js";
 import { isExpired, needsRun, readResults, resultsFile, runPipeline, type Results, type RunProgress } from "./pipeline.js";
-import { leaderboardView, walletView, heldNowView, methodView } from "./views.js";
+import { examplesView, heldNowView, leaderboardView, methodView, walletView } from "./views.js";
+import { tokenCheck, type TokenCheck } from "./tokenCheck.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 const CELEBRITY_FILE = fileURLToPath(new URL("../data/celebrity-coins.json", import.meta.url));
+const TRACK_FILE = fileURLToPath(new URL("../data/track-record.json", import.meta.url));
 const s = settings();
+const trackRecord = existsSync(TRACK_FILE) ? JSON.parse(readFileSync(TRACK_FILE, "utf8")) : null;
 
 let results: Results | null = readResults(s.dataDir);
 let running = false;
 let progress: RunProgress | null = null;
 let lastError: string | null = null;
+
+// Live client for token checks and holdings, with its own short-lived cache.
+const LIVE_CACHE = join(s.dataDir, "live-cache");
+const liveCounter = new CallCounter();
+const live = s.apiKey ? new CoinGecko({ apiKey: s.apiKey, baseUrl: s.baseUrl, cache: new DiskCache(LIVE_CACHE), fetchImpl: liveCounter.wrap(), perMinute: 100 }) : null;
+
+/** Delete cached live responses older than 24 hours (CoinGecko's storage limit). */
+function sweepLiveCache() {
+  if (!existsSync(LIVE_CACHE)) return;
+  const now = Date.now();
+  for (const d of readdirSync(LIVE_CACHE)) {
+    const dir = join(LIVE_CACHE, d);
+    for (const f of readdirSync(dir)) {
+      const file = join(dir, f);
+      if (now - statSync(file).mtimeMs > MAX_CACHE_AGE_MS) rmSync(file, { force: true });
+    }
+  }
+}
 
 /** Drop a result that has passed CoinGecko's 24-hour limit, from memory and disk. */
 function discardExpired() {
@@ -39,6 +63,7 @@ function discardExpired() {
 
 async function scheduledRun() {
   discardExpired();
+  try { sweepLiveCache(); } catch (e) { console.error("cache sweep failed:", e); }
   if (running || !needsRun(results)) return;
   if (!s.apiKey) { lastError = "COINGECKO_PRO_API_KEY is not set"; console.error(lastError); return; }
   running = true;
@@ -51,7 +76,8 @@ async function scheduledRun() {
       log: (m) => console.log(`[pipeline] ${m}`),
     });
     results = r;
-    console.log(`pipeline finished in ${Math.round((Date.now() - started) / 1000)}s this session: ${r.run.calls} CoinGecko calls, ${r.run.durationSec}s total; ${r.peopleCount} repeat winners`);
+    checks.clear();
+    console.log(`pipeline finished in ${Math.round((Date.now() - started) / 1000)}s this session: ${r.run.calls} CoinGecko calls, ${r.run.durationSec}s total; ${r.wallets.length} repeat winners`);
   } catch (err) {
     lastError = err instanceof Error ? err.message.slice(0, 200) : String(err);
     console.error("pipeline failed (will resume at the next check):", err);
@@ -61,18 +87,30 @@ async function scheduledRun() {
   }
 }
 
-// ---- Rate limit per visitor (all answers come from memory, so limits are generous) ----
+// ---- Rate limits per visitor ----
 const hits = new Map<string, number[]>();
-function allowed(ip: string, perMinute: number): boolean {
+function allowed(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= perMinute) { hits.set(ip, recent); return false; }
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) { hits.set(key, recent); return false; }
   recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 10_000) hits.clear();
+  hits.set(key, recent);
+  if (hits.size > 20_000) hits.clear();
   return true;
 }
 const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "?").split(",")[0]!.trim();
+
+// Token checks are kept for five minutes so repeated views cost nothing.
+const checks = new Map<string, { at: number; value: Promise<TokenCheck> }>();
+function cachedCheck(mint: string): { fresh: boolean; value: Promise<TokenCheck> } {
+  const hit = checks.get(mint);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return { fresh: false, value: hit.value };
+  const value = tokenCheck(live!, results!, mint);
+  checks.set(mint, { at: Date.now(), value });
+  value.catch(() => checks.delete(mint));
+  if (checks.size > 500) for (const [k, v] of checks) if (Date.now() - v.at > 5 * 60_000) checks.delete(k);
+  return { fresh: true, value };
+}
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon" };
 
@@ -100,6 +138,7 @@ function status() {
     expiresAt: results?.expiresAt ?? null,
     generatedAt: results?.generatedAt ?? null,
     run: results ? { calls: results.run.calls, durationSec: results.run.durationSec, tokensScanned: results.run.tokensScanned } : null,
+    liveCalls: liveCounter.calls,
   };
 }
 
@@ -111,21 +150,53 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "GET only" });
 
   if (p.startsWith("/api/")) {
-    if (!allowed(clientIp(req), 120)) return send(res, 429, { error: "Too many requests. Try again in a minute." });
+    const ip = clientIp(req);
+    if (!allowed(ip, 120, 60_000)) return send(res, 429, { error: "Too many requests. Try again in a minute." });
     discardExpired();
     if (p === "/api/health") return send(res, 200, { ok: true, ...status() }, { "cache-control": "no-cache" });
     if (p === "/api/status") return send(res, 200, status(), { "cache-control": "no-cache" });
+    if (p === "/api/track-record") return trackRecord ? send(res, 200, trackRecord, CACHE) : send(res, 404, { error: "No track-record result yet." });
     // Not an error: the page shows a "first update running" state with progress.
     if (!results) return send(res, 200, { firstUpdateRunning: true, status: status() }, { "cache-control": "no-cache" });
     if (p === "/api/leaderboard") return send(res, 200, leaderboardView(results), CACHE);
     if (p === "/api/held-now") return send(res, 200, heldNowView(results), CACHE);
-    if (p === "/api/method") return send(res, 200, methodView(results), CACHE);
+    if (p === "/api/method") return send(res, 200, methodView(results, trackRecord), CACHE);
+    if (p === "/api/examples") return send(res, 200, { examples: examplesView(results), repeatWinners: results.wallets.length, dataAsOf: results.dataAsOf }, CACHE);
     if (p === "/api/wallet") {
       const address = url.searchParams.get("address") ?? "";
       if (!ADDRESS.test(address)) return send(res, 400, { error: "Give a Solana wallet address." });
       const v = walletView(results, address);
       if (!v) return send(res, 404, { error: "This wallet is not among the repeat winners in the latest update." });
       return send(res, 200, v, CACHE);
+    }
+    // Who's in: GET /api/token/<mint> (also ?mint=). Also meant for Sentinel to read.
+    const tm = p.match(/^\/api\/token\/([^/]+)$/);
+    if (tm || p === "/api/token") {
+      const mint = tm ? decodeURIComponent(tm[1]!) : url.searchParams.get("mint") ?? "";
+      if (!ADDRESS.test(mint)) return send(res, 400, { error: "Give a Solana token address." });
+      if (!live) return send(res, 503, { error: "Live checks are not configured on this server." });
+      const c = cachedCheck(mint);
+      if (c.fresh && !allowed(`check:${ip}`, 30, 3600_000)) { checks.delete(mint); return send(res, 429, { error: "Too many token checks this hour. Try again later." }); }
+      const v = await c.value;
+      return send(res, 200, { ...v, trackRecord: trackRecord ? { verdict: trackRecord.verdict, sellDays: trackRecord.sellDays, buyDays: trackRecord.buyDays, allDays: trackRecord.allDays, sample: trackRecord.sample, asOf: trackRecord.asOf } : null }, { "cache-control": "public, max-age=120" });
+    }
+    // Phantom "check my holdings": one call for the wallet's balances.
+    if (p === "/api/holdings") {
+      const wallet = url.searchParams.get("wallet") ?? "";
+      if (!ADDRESS.test(wallet)) return send(res, 400, { error: "Give a Solana wallet address." });
+      if (!live) return send(res, 503, { error: "Live checks are not configured on this server." });
+      if (!allowed(`hold:${ip}`, 10, 3600_000)) return send(res, 429, { error: "Too many requests this hour." });
+      const bal = await live.walletBalances(wallet);
+      const r: any = bal.data;
+      const SKIP = new Set(["So11111111111111111111111111111111111111112", "11111111111111111111111111111111", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
+      const byAddr = results.wallets;
+      const tokens = ((r?.data?.attributes?.balances ?? []) as any[])
+        .map((x) => ({ mint: String(x.address ?? ""), symbol: x.symbol ?? null, valueUsd: Number(x.value_usd ?? 0) }))
+        .filter((x) => ADDRESS.test(x.mint) && !SKIP.has(x.mint) && x.valueUsd >= 1)
+        .sort((a, b) => b.valueUsd - a.valueUsd)
+        .slice(0, 15)
+        .map((x) => ({ ...x, repeatWinnersHolding: byAddr.filter((w) => w.holdings?.items.some((h) => h.mint === x.mint)).length }));
+      return send(res, 200, { wallet, tokens, receipt: bal.receipt }, { "cache-control": "private, max-age=60" });
     }
     return send(res, 404, { error: "Not found" });
   }
@@ -134,8 +205,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
 createServer((req, res) => {
   handle(req, res).catch((err) => {
-    console.error("request failed:", req.url, err);
-    if (!res.headersSent) send(res, 500, { error: "Something went wrong. Try again shortly." });
+    const status = (err as any)?.status === 404 || (err instanceof HttpError && err.status === 404) ? 404 : 502;
+    console.error("request failed:", req.url, err instanceof HttpError ? `${err.status} ${err.url}` : err instanceof Error ? err.message : err);
+    if (!res.headersSent) send(res, status, { error: status === 404 ? "CoinGecko has no on-chain data for that address." : "Data source error. Try again shortly." });
   });
 }).listen(s.port, () => {
   console.log(`Repeat Winners listening on ${s.port}; data in ${s.dataDir}; result ${results ? "from " + results.dataAsOf : "missing"}`);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  DISCLAIMER, PARAMS, aggregateHeldNow, earliestBuy, earlyEntryFlag, findRepeatWinners, highActivityReason, labelFlag,
+  DISCLAIMER, aggregateHeldNow, earliestBuy, earlyEntryFlag, findRepeatWinners, labelFlag,
   launchTime, minutesBetween, shortStatement, utc, needsNextBalancePage, parseTraders, summarizeBalances, summarizePnl, zeroCostFlag,
   type TraderRow,
 } from "../src/rules.js";
-import { isExpired, needsRun, type Results } from "../src/pipeline.js";
+import { RESULTS_VERSION, isExpired, needsRun, type Results } from "../src/pipeline.js";
 
 const row = (token: string, address: string, realizedUsd: number, extra: Partial<TraderRow> = {}): TraderRow => ({
   token, address, label: null, type: null, name: null, realizedUsd, unrealizedUsd: null, avgBuyUsd: 1, buyCount: 5, sellCount: 5,
@@ -50,14 +50,6 @@ describe("findRepeatWinners", () => {
   it("counts one line per wallet per token", () => {
     const { winners } = findRepeatWinners([row("A", "W", 5000), row("A", "W", 7000), row("B", "W", 5000)]);
     expect(winners).toHaveLength(0);
-  });
-});
-
-describe("high-activity accounts", () => {
-  it("uses trade count first, then tokens traded", () => {
-    expect(highActivityReason(PARAMS.highActivityTrades + 1, null)).toMatch(/buys and sells/);
-    expect(highActivityReason(100, PARAMS.highActivityTokens + 1)).toMatch(/different tokens/);
-    expect(highActivityReason(100, 50)).toBeNull();
   });
 });
 
@@ -148,7 +140,7 @@ describe("possible-insider rules", () => {
 });
 
 describe("freshness", () => {
-  const r = (ageH: number) => ({ version: 1, dataAsOf: new Date(Date.parse("2026-12-03T00:00:00Z") - ageH * 3600_000).toISOString() }) as Results;
+  const r = (ageH: number) => ({ version: RESULTS_VERSION, dataAsOf: new Date(Date.parse("2026-12-03T00:00:00Z") - ageH * 3600_000).toISOString() }) as Results;
   const now = Date.parse("2026-12-03T00:00:00Z");
   it("runs when missing or 23 hours old, and expires at 24 hours", () => {
     expect(needsRun(null, now)).toBe(true);

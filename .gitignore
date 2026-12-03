@@ -14,3 +14,4 @@ screenshots/
 data/run/
 data/results.json
 data/results.json.tmp
+data/live-cache/
