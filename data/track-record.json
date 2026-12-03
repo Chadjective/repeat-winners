@@ -1,0 +1,49 @@
+{
+ "asOf": "2026-12-03",
+ "listAsOf": "2026-12-03T22:13:11.529Z",
+ "question": "On past tokens that collapsed, how often did repeat winners' selling come before a 50% fall, compared with their buying and with all days?",
+ "method": "Tokens: Long Tail Ledger's seeded random sample of Solana meme tokens that collapsed (first close at or below 10% of peak on or after 2024-11-15). For each, CoinGecko's top-trader list (up to 50 wallets) was matched against the current repeat-winner list, and each match's trades were read from the token's first pool to a week after the collapse. A day counts as 'before a 50% fall' when the daily price closes at or below half of that day's price within the next 7 days. 95% intervals are Wilson intervals.",
+ "sample": {
+  "collapsedTokens": 300,
+  "withPrices": 300,
+  "withTopTraders": 300,
+  "matchedTokens": 57,
+  "matchedWallets": 30,
+  "pairs": 76,
+  "pairsUsed": 75,
+  "skipped": {
+   "pair: no trades found before collapse": 1
+  }
+ },
+ "sellDays": {
+  "n": 1310,
+  "hits": 182,
+  "rate": 0.13893129770992366,
+  "ci95": [
+   0.12125460258927734,
+   0.15871948256680232
+  ]
+ },
+ "buyDays": {
+  "n": 109,
+  "hits": 7,
+  "rate": 0.06422018348623854,
+  "ci95": [
+   0.031453245969856145,
+   0.12665865602373488
+  ]
+ },
+ "allDays": {
+  "n": 98970,
+  "hits": 4083,
+  "rate": 0.04125492573507123,
+  "ci95": [
+   0.04003356364364444,
+   0.04251189956084736
+  ]
+ },
+ "verdict": "Repeat winners' selling days came before a 50% fall more often than the average day of the same tokens (13.9% vs 4.1%; 1310 selling days).",
+ "limits": "The repeat-winner list is today's; wallets that won on these tokens but are not on today's list are not counted. Only wallets in a token's top-50 trader list are found. Daily prices hide moves within a day. These wallets were picked because they took profit, and taking profit on a token that later collapses means selling before its fall, so part of this difference comes from how the list was built. It describes the past and is not a forecast.",
+ "calls": 27,
+ "durationSec": 6
+}
