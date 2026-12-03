@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DISCLAIMER, PARAMS, aggregateHeldNow, earliestBuy, earlyEntryFlag, findRepeatWinners, highActivityReason, labelFlag,
-  launchTime, minutesBetween, needsNextBalancePage, parseTraders, summarizeBalances, summarizePnl, zeroCostFlag,
+  launchTime, minutesBetween, shortStatement, utc, needsNextBalancePage, parseTraders, summarizeBalances, summarizePnl, zeroCostFlag,
   type TraderRow,
 } from "../src/rules.js";
 import { isExpired, needsRun, type Results } from "../src/pipeline.js";
@@ -83,10 +83,18 @@ describe("summarizePnl", () => {
 });
 
 describe("holdings", () => {
-  const page = (vals: number[]) => ({ data: { attributes: { total_value_usd: "1", balances: vals.map((v, i) => ({ address: `M${i}`, symbol: `S${i}`, value_usd: String(v) })) } } });
+  const page = (vals: number[]) => ({ data: { attributes: { total_value_usd: "1", balances: vals.map((v, i) => ({ address: `M${i}`, symbol: `S${i}`, value_usd: String(v), total_reserve_in_usd: "50000" })) } } });
   it("keeps holdings above the minimum, largest first", () => {
     const s = summarizeBalances([page([10, 500, 60])]);
     expect(s.holdings.map((h) => h.valueUsd)).toEqual([500, 60]);
+  });
+  it("leaves out tokens with too little liquidity to trade (airdropped spam)", () => {
+    const p = { data: { attributes: { balances: [
+      { address: "A", value_usd: "900", total_reserve_in_usd: "12" },
+      { address: "B", value_usd: "900", total_reserve_in_usd: null },
+      { address: "C", value_usd: "900", total_reserve_in_usd: "20000" },
+    ] } } };
+    expect(summarizeBalances([p]).holdings.map((h) => h.mint)).toEqual(["C"]);
   });
   it("asks for another page only when the last row is still above the minimum", () => {
     expect(needsNextBalancePage(page([500, 400]), 2)).toBe(true);
@@ -113,6 +121,7 @@ describe("possible-insider rules", () => {
     expect(f.facts).toHaveLength(2);
     expect(f.statement.startsWith("Flagged automatically by rule: received tokens at zero cost")).toBe(true);
     expect(f.statement.endsWith(DISCLAIMER)).toBe(true);
+    expect(shortStatement(f, 1)).toContain("1 more on the wallet page");
   });
   it("early entry needs two tokens bought within the window after the first pool", () => {
     const c = (token: string, m: number | null) => ({ token, launchAt: "2025-01-01T00:00:00Z", firstBuyAt: null, minutesAfterLaunch: m, truncated: false, receiptIds: ["x"] });
@@ -129,6 +138,7 @@ describe("possible-insider rules", () => {
     const l = launchTime([{ attributes: { address: "P2", pool_created_at: "2025-02-01T00:00:00Z" } }, { attributes: { address: "P1", pool_created_at: "2025-01-01T00:00:00Z" } }, { attributes: {} }]);
     expect(l).toEqual({ at: "2025-01-01T00:00:00Z", pool: "P1" });
     expect(minutesBetween("2025-01-01T00:00:00Z", "2025-01-01T00:07:30Z")).toBe(7.5);
+    expect(utc("2026-09-11T20:02:18Z")).toBe("2026-09-11 20:02:18 UTC");
   });
   it("label rule fires only on insider-like CoinGecko labels", () => {
     expect(labelFlag({ label: "Sniper", type: null, name: null, wins: [row("A", "W", 5000)] })?.rule).toBe("coingecko_label");

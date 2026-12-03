@@ -25,7 +25,14 @@ function price(v) {
   return "$" + v.toPrecision(3);
 }
 const int = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("en-US"));
-const pctOf = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
+// Never round a share below 100% up to 100%, or above 0% down to 0%.
+const pctOf = (x) => {
+  if (x === null || x === undefined) return "—";
+  const v = x * 100;
+  if (v > 99.5 && v < 100) return "99.9%";
+  if (v > 0 && v < 0.5) return "0.1%";
+  return Math.round(v) + "%";
+};
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 const sym = (tokens, mint) => esc(tokens?.[mint]?.symbol || mint.slice(0, 4) + "…" + mint.slice(-4));
 
@@ -103,7 +110,7 @@ function histogram(h, min) {
   }
   const table = h.map((x) => `<tr><td>${x.wins}</td><td class="num">${int(x.wallets)}</td></tr>`).join("");
   return `<div class="card"><h3 style="margin:0">Winning once is common. Winning again is rare.</h3>
-    <p class="muted" style="margin:4px 0 0">Wallets by number of different tokens they took more than the minimum profit on (log scale; faded bars are below the repeat-winner line). Hover a bar for its count.</p>
+    <p class="muted" style="margin:4px 0 0">Wallets by number of different tokens they took more than the minimum profit on (log scale; faded bars are below the repeat-winner line). All wallets in the lists, high-activity accounts included. Hover a bar for its count.</p>
     <div class="bars" role="img" aria-label="Wallets by number of winning tokens">${bars}</div><div class="bar-x">${xs}</div>
     <p class="muted" style="margin:6px 0 0">Number of winning tokens</p>
     <details class="receipts"><summary>Table view</summary><div class="table-wrap"><table><thead><tr><th>Winning tokens</th><th>Wallets</th></tr></thead><tbody>${table}</tbody></table></div></details></div>`;
@@ -118,7 +125,7 @@ function boardItem(w) {
   return `<li><div class="rk">${w.rank}</div>
     <div class="who"><a href="#/wallet/${esc(w.address)}">${esc(w.address)}</a><div>${badges}</div><div class="chips">${chips}</div></div>
     <div class="big"><b>${w.winCount} tokens</b><span>${usd(w.winsRealizedUsd, { sign: true })} realized on them</span></div>
-    <div class="sub">${rec}</div></li>`;
+    <div class="sub">${rec}${w.flagStatements.map((t) => `<div class="flagbox" style="margin:8px 0 0;padding:8px 12px;color:var(--ink)"><span class="badge">Possible insider</span> ${esc(t)}</div>`).join("")}</div></li>`;
 }
 
 async function renderBoard() {
@@ -169,8 +176,8 @@ async function renderWallet(address) {
     if (w.highActivity) h += `<div class="flagbox">Listed as a high-activity account: ${esc(w.highActivity)}. Accounts like this are usually routers, market makers or bots, so they are kept off the main list.</div>`;
 
     h += `<div class="stats">
-      <div class="stat"><b>${w.winCount}</b><span>different meme tokens won on</span></div>
-      <div class="stat"><b>${usd(w.winsRealizedUsd, { sign: true })}</b><span>realized profit on those wins</span></div>`;
+      <div class="stat"><b>${w.winCount}</b><span>different meme tokens won on (table below)</span></div>
+      <div class="stat"><b>${usd(w.winsRealizedUsd, { sign: true })}</b><span>realized profit on those wins (sum of the table below, each line with its receipt)</span></div>`;
     if (rec) {
       h += rec.partial
         ? `<div class="stat"><b>—</b><span>hit rate: this wallet has ${int(rec.totalTokens)} token lines, more than the ${int(rec.tokensRead)} read, and CoinGecko lists the most profitable first</span></div>`
@@ -237,8 +244,8 @@ async function renderHeld() {
     const d = await api("/api/held-now");
     pollDelay = 15000;
     const { ref, list } = receiptBook(d.receipts, "held");
-    let h = `<p class="muted">From the current balances of ${int(d.walletsRead)} repeat winners (the top-ranked wallets on the main list). Tokens worth ${usd(d.minHoldingUsd)} or more per wallet; SOL and stablecoins left out.</p>`;
-    h += `<div class="table-wrap"><table><thead><tr><th>#</th><th>Token</th><th>Repeat winners holding</th><th>Their combined value</th></tr></thead><tbody>`;
+    let h = `<p class="muted">From the current balances of ${int(d.walletsRead)} repeat winners on the main list. Counted: tokens worth ${usd(d.minHoldingUsd)} or more in a wallet, in tokens whose trading pools hold at least ${usd(d.minHoldingLiquidityUsd)} (airdropped spam often shows a price but has no market). SOL and stablecoins left out. "Holders" is how many of these wallets hold the token; "Value" is their combined holding.</p>`;
+    h += `<div class="table-wrap"><table><thead><tr><th>#</th><th>Token</th><th>Holders</th><th>Value</th></tr></thead><tbody>`;
     d.rows.forEach((r, i) => {
       const holders = r.holders.map((x) => `<li><a href="#/wallet/${esc(x.address)}">${esc(x.address)}</a> · ${usd(x.valueUsd)}${ref(x.receiptIds)}</li>`).join("");
       h += `<tr><td>${i + 1}</td><td><a href="${esc(r.sentinel)}" rel="noopener" title="Sentinel brief">${esc(r.symbol || r.mint.slice(0, 6))}</a> <span class="muted">${esc(r.name ?? "")}</span>
@@ -264,7 +271,7 @@ async function renderAbout() {
       <li><b>A win</b> is realized profit above $${int(p.minProfitUsd)} on one token. <b>A repeat winner</b> won on ${p.minWinningTokens} or more different tokens. Ranked by number of winning tokens, then the profit on them.</li>
       <li><b>Left out:</b> addresses CoinGecko labels as a pool, exchange, program or similar (${d.counts ? int(d.excluded.length) : "—"} this update). <b>Listed apart:</b> high-activity accounts with more than ${int(p.highActivityTrades)} buys and sells on their winning tokens, or more than ${int(p.highActivityTokens)} different tokens traded (${int(d.counts.highActivity)} this update).</li>
       <li><b>Full record.</b> For the top ${p.enrichTop} repeat winners: CoinGecko's wallet profit-and-loss (up to ${p.pnlMaxPages * 300} token lines) for the share of tokens closed in profit and total realized profit, and current balances (up to ${p.balanceMaxPages * 100} holdings).</li>
-      <li><b>Held now.</b> Tokens worth $${int(p.minHoldingUsd)} or more in those wallets, ranked by how many repeat winners hold them. SOL and stablecoins are left out.</li></ol>`;
+      <li><b>Held now.</b> Tokens worth $${int(p.minHoldingUsd)} or more in those wallets, in tokens whose pools hold at least $${int(p.minHoldingLiquidityUsd)}, ranked by how many repeat winners hold them. SOL and stablecoins are left out.</li></ol>`;
     h += `<h2>"Possible insider" rules</h2><p>A wallet is marked <span class="badge">Possible insider</span> when any rule below fires. The wallet page shows which rule fired and the facts behind it, each with its receipt. ${esc(d.disclaimer)}</p><ol>
       <li><b>Zero-cost tokens:</b> ${esc(d.rules.zero_cost)}. Tokens received without buying them usually came from a transfer, airdrop or allocation. Fired on ${int(d.flagCounts.zero_cost)} wallets.</li>
       <li><b>Launch-time buying:</b> ${esc(d.rules.early_entry)}. "First pool" is the earliest creation time among the token's pools that CoinGecko lists; the wallet's buys come from its trades in the ${p.earlyMinutes} minutes after that. Checked for the ${p.earlyMaxTokensChecked} largest wins of the top ${p.enrichTop} wallets. Fired on ${int(d.flagCounts.early_entry)} wallets.</li>

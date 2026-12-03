@@ -1,6 +1,6 @@
 /** Shapes the stored result into the small answers the web pages ask for. */
 import type { Receipt } from "../engine/src/receipts.js";
-import { DISCLAIMER, RULE_TEXT } from "./rules.js";
+import { DISCLAIMER, RULE_TEXT, shortStatement } from "./rules.js";
 import type { Results, WalletOut } from "./pipeline.js";
 
 export const LINKS = {
@@ -45,6 +45,7 @@ function row(w: WalletOut, tokens: Map<string, { symbol: string }>) {
     record: w.record ? { totalTokens: w.record.totalTokens, inProfit: w.record.inProfit, inLoss: w.record.inLoss, shareInProfit: w.record.shareInProfit, realizedUsd: w.record.realizedUsd, partial: w.record.partial } : null,
     holdingsValueUsd: w.holdings ? w.holdings.items.reduce((s, h) => s + h.valueUsd, 0) : null,
     flags: w.flags.map((f) => f.rule),
+    flagStatements: w.flags.map((f) => shortStatement(f)),
     highActivity: w.highActivity,
     enriched: w.enriched,
   };
@@ -104,7 +105,7 @@ export function heldNowView(r: Results) {
   }));
   const ids = new Set<string>();
   rows.forEach((x) => x.holders.forEach((h) => h.receiptIds.forEach((id) => ids.add(id))));
-  return { ...meta(r), walletsRead: enriched, minHoldingUsd: r.params.minHoldingUsd, rows, receipts: pick(r, ids) };
+  return { ...meta(r), walletsRead: enriched, minHoldingUsd: r.params.minHoldingUsd, minHoldingLiquidityUsd: r.params.minHoldingLiquidityUsd, rows, receipts: pick(r, ids) };
 }
 
 export function methodView(r: Results) {

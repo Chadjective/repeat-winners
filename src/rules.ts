@@ -13,6 +13,8 @@ export const PARAMS = {
   enrichTop: 100,
   /** Holdings below this value are left out of "Held now". */
   minHoldingUsd: 50,
+  /** Holdings in tokens whose pools hold less than this are left out (airdropped spam often shows a price but has no market). */
+  minHoldingLiquidityUsd: 10_000,
   /** Rule 1: tokens received at zero cost on at least this many winning tokens. */
   zeroCostMinTokens: 2,
   /** Rule 2: first buy within this many minutes of the token's first pool. */
@@ -259,7 +261,7 @@ export interface Holding {
   coinId: string | null;
 }
 
-export function summarizeBalances(pages: any[], minUsd: number = PARAMS.minHoldingUsd): { totalValueUsd: number | null; holdings: Holding[] } {
+export function summarizeBalances(pages: any[], minUsd: number = PARAMS.minHoldingUsd, minLiquidityUsd: number = PARAMS.minHoldingLiquidityUsd): { totalValueUsd: number | null; holdings: Holding[] } {
   const first = pages[0]?.data?.attributes ?? {};
   const holdings: Holding[] = [];
   const seen = new Set<string>();
@@ -269,6 +271,8 @@ export function summarizeBalances(pages: any[], minUsd: number = PARAMS.minHoldi
       if (!mint || seen.has(mint) || QUOTE_TOKENS.has(mint)) continue;
       const v = num(b.value_usd);
       if (v === null || v < minUsd) continue;
+      const liq = num(b.total_reserve_in_usd);
+      if (liq === null || liq < minLiquidityUsd) continue;
       seen.add(mint);
       holdings.push({ mint, symbol: b.symbol ?? null, name: b.name ?? null, valueUsd: v, coinId: b.coingecko_coin_id ?? null });
     }
@@ -330,8 +334,22 @@ export const RULE_TEXT = {
   coingecko_label: "CoinGecko's own label or type for this wallet mentions an insider, sniper, developer, creator, team or bundler role",
 } as const;
 
-function statement(ruleText: string, facts: FlagFact[]): string {
-  return `Flagged automatically by rule: ${ruleText}. Facts: ${facts.map((f) => f.text).join("; ")}. ${DISCLAIMER}`;
+function statement(ruleText: string, facts: FlagFact[], maxFacts = Infinity): string {
+  const shown = facts.slice(0, maxFacts).map((f) => f.text);
+  if (facts.length > shown.length) shown.push(`${facts.length - shown.length} more on the wallet page`);
+  return `Flagged automatically by rule: ${ruleText}. Facts: ${shown.join("; ")}. ${DISCLAIMER}`;
+}
+
+/** The same sentence with at most `maxFacts` facts, for lists. */
+export function shortStatement(f: Flag, maxFacts = 2): string {
+  return statement(f.ruleText, f.facts, maxFacts);
+}
+
+/** "2026-09-11T20:02:18Z" as "2026-09-11 20:02:18 UTC". */
+export function utc(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") : iso;
 }
 
 const usd = (v: number) => "$" + Math.round(v).toLocaleString("en-US");
@@ -388,7 +406,7 @@ export function earlyEntryFlag(checks: EarlyEntryCheck[], symbols: Map<string, s
   const hits = checks.filter((c) => c.minutesAfterLaunch !== null && c.minutesAfterLaunch >= 0 && c.minutesAfterLaunch <= PARAMS.earlyMinutes);
   if (hits.length < PARAMS.earlyMinTokens) return null;
   const facts = hits.map((c) => ({
-    text: `${symbols.get(c.token) ?? c.token}: first pool created ${c.launchAt}, first buy seen ${c.firstBuyAt} (${fmtMinutes(c.minutesAfterLaunch!)} later)`,
+    text: `${symbols.get(c.token) ?? c.token}: first pool created ${utc(c.launchAt)}, first buy seen ${utc(c.firstBuyAt)} (${fmtMinutes(c.minutesAfterLaunch!)} later)`,
     receiptIds: c.receiptIds,
   }));
   return { rule: "early_entry", ruleText: RULE_TEXT.early_entry, facts, statement: statement(RULE_TEXT.early_entry, facts) };
