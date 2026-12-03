@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repeat Winners · AVOID.NET</title>
+<meta name="description" content="Who's in this token? Solana wallets that took profit on many different meme tokens: whether they hold or trade a token now, how early they got in, their full record and rule-based markers. Every figure has a receipt.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='26' height='26' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-dasharray='4 3'/><path d='M10 20l4-5 3 3 5-7' stroke='%23a1a1aa' stroke-width='2.5' fill='none'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/avoid-theme.css">
+<link rel="stylesheet" href="/page.css">
+<script src="/avoid-theme.js"></script>
+</head>
+<body>
+<header class="av-header"><div class="av-header-inner">
+  <a class="av-brand" href="#/"><span class="av-wordmark">AVOID.NET</span><span class="av-slash">/</span><span class="av-product">REPEAT WINNERS</span></a>
+  <nav class="av-nav" aria-label="Sections">
+    <a href="#/" data-route="check">Who's in</a>
+    <a href="#/leaderboard" data-route="board">Leaderboard</a>
+    <a href="#/held" data-route="held">Held now</a>
+    <a href="#/about" data-route="about">How it works</a>
+  </nav>
+  <button class="av-theme-toggle" data-theme-toggle aria-label="Switch light or dark">◐</button>
+</div></header>
+
+<main id="app" class="av-main wide">
+  <section data-view="check">
+    <div class="av-hero">
+      <h1>Who's in this token?</h1>
+      <p class="lede">Paste a Solana token address. See which repeat winners (wallets that took profit on several different meme tokens) hold it or traded it, how early they got in, and whether they bought or sold in the last 24 hours and 7 days.</p>
+      <form class="av-search" id="check-form" autocomplete="off">
+        <input id="mint" type="text" spellcheck="false" placeholder="Token address, e.g. a pump.fun mint" aria-label="Solana token address">
+        <button class="av-btn primary" type="submit">Check</button>
+      </form>
+      <div class="hero-more">
+        <span id="examples"></span>
+        <button class="av-btn" type="button" id="connect">Check my holdings (Phantom)</button>
+      </div>
+      <p id="check-note" class="faint" role="status"></p>
+    </div>
+    <div id="holdings-out"></div>
+    <div id="check-out"></div>
+    <div id="check-status"></div>
+  </section>
+
+  <section data-view="board" hidden>
+    <h1>Repeat winners</h1>
+    <p class="lede left">Most wallets that win on a meme token win once. These Solana wallets took profit on several different ones. Pools, routers, exchanges and bots are set aside first. Each wallet's full record is shown, losses included.</p>
+    <div id="board-out"><p class="faint">Loading…</p></div>
+  </section>
+
+  <section data-view="wallet" hidden>
+    <p class="back"><a href="#/leaderboard">← Leaderboard</a></p>
+    <div id="wallet-out"></div>
+  </section>
+
+  <section data-view="held" hidden>
+    <h1>What repeat winners hold now</h1>
+    <p class="lede left">Tokens held by the most repeat winners, from each wallet's balances at the last update. Holding a token is not a recommendation: these wallets also hold tokens that go on to lose.</p>
+    <div id="held-out"><p class="faint">Loading…</p></div>
+  </section>
+
+  <section data-view="about" hidden>
+    <h1>How it works</h1>
+    <div id="about-out"><p class="faint">Loading…</p></div>
+  </section>
+</main>
+
+<footer class="av-footer">
+  <div class="av-family"><a href="https://avoid.net">AVOID.NET</a> · <a href="https://avoid-sentinel-production.up.railway.app/">Sentinel</a> · <a href="https://wallet-hindsight-production.up.railway.app/">Wallet Hindsight</a> · <a href="https://repeat-winners-production.up.railway.app/">Repeat Winners</a> · <a href="https://long-tail-ledger-production.up.railway.app/">Long Tail Ledger</a></div>
+  Data provided by <a href="https://www.coingecko.com/en/api">CoinGecko</a> · Not financial advice · MIT licence
+</footer>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

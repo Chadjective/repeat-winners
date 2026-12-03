@@ -1,0 +1,54 @@
+/* Repeat Winners: layout specifics only. Colours, type and components come from avoid-theme.css. */
+[hidden] { display: none !important; }
+.lede.left { margin-left: 0; }
+.back { margin: 0 0 12px; font-size: 13px; }
+.hero-more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 14px auto 0; max-width: 680px; }
+#examples { display: contents; }
+.av-btn.small { padding: 7px 10px; font-size: 12px; }
+.row-main { flex: 1 1 320px; min-width: 0; }
+.row-side { flex: 0 1 auto; text-align: right; font-variant-numeric: tabular-nums; }
+.addr { font-family: var(--font-mono); overflow-wrap: anywhere; word-break: break-all; }
+.rank { color: var(--c-text-faint); font-variant-numeric: tabular-nums; margin-right: 6px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.facts { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--c-text-secondary); }
+.facts li { margin: 2px 0; }
+.kv { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--c-text-secondary); margin-top: 6px; }
+.kv b { font-weight: 500; color: var(--c-text); font-variant-numeric: tabular-nums; }
+.up { color: var(--c-text); }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-top: 32px; }
+.section-head h2 { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: var(--dash); margin: 24px 0 0; }
+.tabs button { font: 500 12px/1 var(--font-mono); letter-spacing: .04em; color: var(--c-text-muted); background: none; border: 0; border-bottom: 1px solid transparent; padding: 10px 12px; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--c-text); border-bottom-color: var(--c-text); }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.av-callout p { margin: 4px 0; }
+.av-callout .av-label { margin-bottom: 4px; }
+.err { color: var(--c-critical); }
+
+/* Histogram: one greyscale series, log scale, bars below the line faded. */
+.hist { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 2px; height: 160px; border-bottom: 1px solid var(--c-border-muted); margin-top: 14px; }
+.hist .bar { background: var(--c-text-muted); min-height: 2px; position: relative; }
+.hist .bar.dim { background: var(--c-border-muted); }
+.hist .bar:hover { background: var(--c-text); }
+.hist-x { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; font-size: 10px; color: var(--c-text-faint); text-align: center; margin-top: 4px; }
+.hist-wrap { position: relative; }
+.tip { position: absolute; pointer-events: none; background: var(--c-bg-elevated); border: 1px solid var(--c-border); padding: 6px 8px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); z-index: 2; }
+
+details.receipts { margin-top: 18px; font-size: 12px; }
+details.receipts summary { cursor: pointer; color: var(--c-text-muted); }
+details.receipts ol { padding-left: 22px; color: var(--c-text-muted); }
+details.receipts li { margin: 6px 0; overflow-wrap: anywhere; }
+details.receipts li.hit { background: var(--c-info-bg); }
+details.table summary { cursor: pointer; color: var(--c-text-muted); font-size: 12px; margin-top: 10px; }
+
+.progress { height: 6px; border: var(--dash); margin-top: 8px; }
+.progress > div { height: 100%; background: var(--c-text-muted); }
+.prose p { margin: .6em 0; }
+.prose ul { padding-left: 20px; }
+.prose li { margin: .3em 0; }
+
+@media (max-width: 560px) {
+  .row-side { text-align: left; flex-basis: 100%; }
+  .av-row { padding: 10px 8px; }
+  .hist-x span:not(:nth-child(5n+1)) { visibility: hidden; }
+}
