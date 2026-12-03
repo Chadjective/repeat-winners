@@ -87,6 +87,14 @@ export class CoinGecko {
       TTL.ohlcv,
     );
   }
+  poolOhlcv(pool: string, timeframe: OhlcvTimeframe, opts: { aggregate?: number; limit?: number; beforeTimestamp?: number; token?: string } = {}): Promise<Sourced<any>> {
+    return this.http.get(
+      "pool_ohlcv",
+      `/onchain/networks/${NETWORK}/pools/${pool}/ohlcv/${timeframe}`,
+      { aggregate: opts.aggregate, limit: opts.limit ?? 1000, before_timestamp: opts.beforeTimestamp, currency: "usd", token: opts.token ?? "base" },
+      TTL.ohlcv,
+    );
+  }
   tokenTrades(address: string, opts: { from?: string; to?: string } = {}): Promise<Sourced<any>> {
     const range = opts.from || opts.to;
     return this.http.get(

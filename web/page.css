@@ -47,6 +47,37 @@ details.table summary { cursor: pointer; color: var(--c-text-muted); font-size: 
 .prose ul { padding-left: 20px; }
 .prose li { margin: .3em 0; }
 
+/* Price chart: greyscale structure; colour only for the 50% fall (risk). */
+.pchart-card { margin-top: 14px; }
+.pchart-card .av-label { overflow-wrap: anywhere; }
+.pchart-card .av-label .mint { text-transform: none; letter-spacing: 0; }
+.pchart-box { min-height: 60px; }
+.pchart-wrap { position: relative; }
+.pchart { display: block; max-width: 100%; touch-action: pan-y; }
+.pchart .grid { stroke: var(--c-border-subtle); stroke-width: 1; }
+.pchart .base { stroke: var(--c-border-muted); stroke-width: 1; }
+.pchart .axis { fill: var(--c-text-faint); font: 10px var(--font-mono); font-variant-numeric: tabular-nums; }
+.pchart .line { fill: none; stroke: var(--c-text-secondary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.pchart .mk { stroke: var(--c-text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.pchart .mk.fall { stroke: var(--c-critical); }
+.pchart .mlabel { fill: var(--c-text); font: 500 10.5px var(--font-mono); }
+.pchart .mlabel.fall { fill: var(--c-text); }
+.pchart .dot { stroke: var(--c-bg-elevated); stroke-width: 2; }
+.pchart .dot.entry { fill: var(--c-text); }
+.pchart .dot.exit { fill: var(--c-bg-elevated); stroke: var(--c-text); stroke-width: 2; }
+.pchart .dot.fall { fill: var(--c-critical); }
+.pchart .cross { stroke: var(--c-text-faint); stroke-width: 1; }
+.pchart .crossdot { fill: var(--c-text); stroke: var(--c-bg-elevated); stroke-width: 2; }
+.pchart .hit { fill: transparent; cursor: crosshair; }
+.pchart-wrap .tip { transform: translate(-50%, calc(-100% - 10px)); }
+.pchart-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--c-text-secondary); margin-top: 8px; }
+.pchart-key svg.pchart { display: inline-block; vertical-align: -1px; margin-right: 6px; }
+.rc-list { padding-left: 22px; font-size: 12px; color: var(--c-text-muted); }
+.rc-list li { margin: 6px 0; overflow-wrap: anywhere; }
+pre.code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; font: 11px/1.5 var(--font-mono); background: var(--c-bg-elevated); border: var(--dash); padding: 8px 10px; margin: 6px 0; }
+.fp-table td.addr { font-size: 12px; }
+#fp-result { overflow-wrap: anywhere; }
+
 @media (max-width: 560px) {
   .row-side { text-align: left; flex-basis: 100%; }
   .av-row { padding: 10px 8px; }

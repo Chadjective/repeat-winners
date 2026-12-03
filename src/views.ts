@@ -2,6 +2,7 @@
 import type { Receipt } from "../engine/src/receipts.js";
 import { DISCLAIMER, RULE_TEXT, shortStatement } from "./rules.js";
 import type { Results, WalletOut } from "./pipeline.js";
+import { CHART, chartableTokens } from "./chart.js";
 
 export const LINKS = {
   sentinel: (mint: string) => `https://avoid-sentinel-production.up.railway.app/#/?mint=${mint}`,
@@ -89,6 +90,9 @@ export function walletView(r: Results, address: string) {
     links: { hindsight: LINKS.hindsight(w.address), solscan: `https://solscan.io/account/${w.address}`, self: LINKS.self(w.address) },
     disclaimer: DISCLAIMER,
     params: r.params,
+    /** Tokens with a price chart (largest results first, at most CHART.perWallet); fetched one by one from /api/chart. */
+    charts: chartableTokens(w.behaviour).map((b) => b.token),
+    chartLimit: CHART.perWallet,
     receipts: pick(r, ids),
   };
 }

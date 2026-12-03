@@ -9,12 +9,17 @@ import type { FetchLike } from "../engine/src/http.js";
 export function settings(cwd = process.cwd()) {
   const file = join(cwd, ".env");
   const env = { ...(existsSync(file) ? parseDotEnv(readFileSync(file, "utf8")) : {}), ...process.env };
+  const cluster = env.SOLANA_CLUSTER || "mainnet-beta";
   const apiKey = env.COINGECKO_PRO_API_KEY || (env.CG_KEY_FROM_PROXY === "1" ? "injected-by-proxy" : "");
   return {
     apiKey,
     baseUrl: env.COINGECKO_BASE_URL || "https://pro-api.coingecko.com/api/v3",
     dataDir: resolve(cwd, env.REPEAT_WINNERS_DATA_DIR || "data"),
     port: Number(env.PORT ?? 3000),
+    // Daily list fingerprint on Solana (as in AVOID Sentinel). With no secret, fingerprints are computed but not recorded.
+    cluster,
+    rpcUrl: env.SOLANA_RPC_URL || (cluster === "mainnet-beta" ? "https://api.mainnet-beta.solana.com" : `https://api.${cluster}.solana.com`),
+    recordingSecret: env.RECORDING_WALLET_SECRET || null,
   };
 }
 

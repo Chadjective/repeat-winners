@@ -15,3 +15,5 @@ data/run/
 data/results.json
 data/results.json.tmp
 data/live-cache/
+data/fingerprints.json
+data/fingerprints.json.tmp

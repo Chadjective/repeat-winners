@@ -21,6 +21,8 @@ import { settings, CallCounter } from "./settings.js";
 import { isExpired, needsRun, readResults, resultsFile, runPipeline, type Results, type RunProgress } from "./pipeline.js";
 import { examplesView, heldNowView, leaderboardView, methodView, walletView } from "./views.js";
 import { tokenCheck, type TokenCheck } from "./tokenCheck.js";
+import { chartableTokens, walletChart, type WalletChart } from "./chart.js";
+import { FingerprintStore, MEMO_PREFIX, dailyFingerprint, keypairFromSecret, listDate, listFingerprint, solanaChain, type MemoChain } from "./fingerprint.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
@@ -38,6 +40,34 @@ let lastError: string | null = null;
 const LIVE_CACHE = join(s.dataDir, "live-cache");
 const liveCounter = new CallCounter();
 const live = s.apiKey ? new CoinGecko({ apiKey: s.apiKey, baseUrl: s.baseUrl, cache: new DiskCache(LIVE_CACHE), fetchImpl: liveCounter.wrap(), perMinute: 100 }) : null;
+
+// Daily list fingerprint, recorded on Solana when a recording wallet is set.
+const fpStore = FingerprintStore.inDataDir(s.dataDir);
+let chain: MemoChain | null = null;
+let recordingWallet: string | null = null;
+if (s.recordingSecret) {
+  try {
+    const payer = keypairFromSecret(s.recordingSecret);
+    recordingWallet = payer.publicKey.toBase58();
+    chain = solanaChain({ rpcUrl: s.rpcUrl, cluster: s.cluster, payer });
+  } catch {
+    // The parse error could quote the secret, so it is not printed.
+    console.error("RECORDING_WALLET_SECRET is set but is not a JSON array of 64 numbers; fingerprints will be computed but not recorded");
+  }
+}
+let fingerprinting = false;
+async function fingerprintStep() {
+  if (!results || fingerprinting) return;
+  fingerprinting = true;
+  try {
+    const r = await dailyFingerprint({ store: fpStore, view: leaderboardView(results), generatedAt: results.generatedAt, chain });
+    if (r.action !== "already_recorded") console.log(`fingerprint ${r.record.date} ${r.record.sha256.slice(0, 16)}…: ${r.action}${r.record.signature ? ` ${r.record.explorerUrl}` : ""}${r.error ? ` (${r.error})` : ""}`);
+  } catch (e) {
+    console.error("fingerprint step failed (will retry at the next check):", e instanceof Error ? e.message.slice(0, 200) : e);
+  } finally {
+    fingerprinting = false;
+  }
+}
 
 /** Delete cached live responses older than 24 hours (CoinGecko's storage limit). */
 function sweepLiveCache() {
@@ -64,7 +94,8 @@ function discardExpired() {
 async function scheduledRun() {
   discardExpired();
   try { sweepLiveCache(); } catch (e) { console.error("cache sweep failed:", e); }
-  if (running || !needsRun(results)) return;
+  if (running) return;
+  if (!needsRun(results)) { await fingerprintStep(); return; }
   if (!s.apiKey) { lastError = "COINGECKO_PRO_API_KEY is not set"; console.error(lastError); return; }
   running = true;
   lastError = null;
@@ -77,6 +108,8 @@ async function scheduledRun() {
     });
     results = r;
     checks.clear();
+    charts.clear();
+    await fingerprintStep();
     console.log(`pipeline finished in ${Math.round((Date.now() - started) / 1000)}s this session: ${r.run.calls} CoinGecko calls, ${r.run.durationSec}s total; ${r.wallets.length} repeat winners`);
   } catch (err) {
     lastError = err instanceof Error ? err.message.slice(0, 200) : String(err);
@@ -112,6 +145,9 @@ function cachedCheck(mint: string): { fresh: boolean; value: Promise<TokenCheck>
   return { fresh: true, value };
 }
 
+// Price charts for a wallet's calls, kept an hour (the OHLCV responses are cached on disk for an hour too).
+const charts = new Map<string, { at: number; value: Promise<WalletChart | null> }>();
+
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon" };
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -139,6 +175,24 @@ function status() {
     generatedAt: results?.generatedAt ?? null,
     run: results ? { calls: results.run.calls, durationSec: results.run.durationSec, tokensScanned: results.run.tokensScanned } : null,
     liveCalls: liveCounter.calls,
+    fingerprints: { cluster: s.cluster, recording: !!chain },
+  };
+}
+
+function fingerprintsView() {
+  const current = results ? { date: listDate(results.generatedAt), sha256: listFingerprint(leaderboardView(results)), listGeneratedAt: results.generatedAt } : null;
+  return {
+    memoPrefix: MEMO_PREFIX,
+    cluster: s.cluster,
+    recording: !!chain,
+    recordingWallet,
+    memoProgram: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    current,
+    records: fpStore.list().slice(0, 60).map((r) => ({
+      date: r.date, sha256: r.sha256, memo: r.memo, listGeneratedAt: r.listGeneratedAt, computedAt: r.computedAt,
+      signature: r.signature, cluster: r.cluster, explorerUrl: r.explorerUrl, recordedAt: r.recordedAt,
+      sending: !r.signature && !!r.pending, note: r.note,
+    })),
   };
 }
 
@@ -155,6 +209,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     discardExpired();
     if (p === "/api/health") return send(res, 200, { ok: true, ...status() }, { "cache-control": "no-cache" });
     if (p === "/api/status") return send(res, 200, status(), { "cache-control": "no-cache" });
+    if (p === "/api/fingerprints") return send(res, 200, fingerprintsView(), { "cache-control": "public, max-age=60" });
     if (p === "/api/track-record") return trackRecord ? send(res, 200, trackRecord, CACHE) : send(res, 404, { error: "No track-record result yet." });
     // Not an error: the page shows a "first update running" state with progress.
     if (!results) return send(res, 200, { firstUpdateRunning: true, status: status() }, { "cache-control": "no-cache" });
@@ -168,6 +223,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const v = walletView(results, address);
       if (!v) return send(res, 404, { error: "This wallet is not among the repeat winners in the latest update." });
       return send(res, 200, v, CACHE);
+    }
+    // Daily price chart of one of a wallet's calls: GET /api/chart?wallet=&mint=
+    if (p === "/api/chart") {
+      const wallet = url.searchParams.get("wallet") ?? "";
+      const mint = url.searchParams.get("mint") ?? "";
+      if (!ADDRESS.test(wallet) || !ADDRESS.test(mint)) return send(res, 400, { error: "Give a wallet and a token address." });
+      const w = results.wallets.find((x) => x.address === wallet);
+      const b = w ? chartableTokens(w.behaviour).find((x) => x.token === mint) : undefined;
+      if (!b) return send(res, 404, { error: "No chart for this wallet and token." });
+      if (!live) return send(res, 503, { error: "Live data is not configured on this server." });
+      const key = `${wallet}:${mint}`;
+      let hit = charts.get(key);
+      if (!hit || Date.now() - hit.at > 3600_000) {
+        if (!allowed(`chart:${ip}`, 60, 3600_000)) return send(res, 429, { error: "Too many charts this hour. Try again later." });
+        hit = { at: Date.now(), value: walletChart(live, b, { firstPool: results.launches[mint]?.pool ?? null }) };
+        charts.set(key, hit);
+        hit.value.catch(() => charts.delete(key));
+        if (charts.size > 2000) charts.clear();
+      }
+      const c = await hit.value;
+      if (!c) return send(res, 404, { error: "No trade date to chart." });
+      return send(res, 200, { ...c, symbol: results.universe.find((u) => u.mint === mint)?.symbol ?? null }, { "cache-control": "public, max-age=600" });
     }
     // Who's in: GET /api/token/<mint> (also ?mint=). Also meant for Sentinel to read.
     const tm = p.match(/^\/api\/token\/([^/]+)$/);
@@ -210,7 +287,7 @@ createServer((req, res) => {
     if (!res.headersSent) send(res, status, { error: status === 404 ? "CoinGecko has no on-chain data for that address." : "Data source error. Try again shortly." });
   });
 }).listen(s.port, () => {
-  console.log(`Repeat Winners listening on ${s.port}; data in ${s.dataDir}; result ${results ? "from " + results.dataAsOf : "missing"}`);
+  console.log(`Repeat Winners listening on ${s.port}; data in ${s.dataDir}; result ${results ? "from " + results.dataAsOf : "missing"}; fingerprints on ${s.cluster}: ${recordingWallet ? "recorded by " + recordingWallet : "computed, not recorded (no RECORDING_WALLET_SECRET)"}`);
 });
 
 if (process.env.REPEAT_WINNERS_DISABLE_SCHEDULE !== "1") {

@@ -266,7 +266,7 @@ function histogram(h, min) {
 document.addEventListener("mouseover", (e) => {
   const b = e.target.closest(".hist .bar");
   const wrap = e.target.closest(".hist-wrap");
-  document.querySelectorAll(".tip").forEach((t) => t.remove());
+  document.querySelectorAll(".hist-wrap .tip").forEach((t) => t.remove());
   if (!b || !wrap) return;
   const t = document.createElement("div");
   t.className = "tip";
@@ -317,8 +317,9 @@ async function renderBoard() {
       h += `<p class="faint">Pools, routers, exchanges, programs and bots also show up as "winners". They are set aside by rule before anyone is called a repeat winner: ${Object.entries(d.infraCounts).map(([k, v]) => `${esc(k.replace(/_/g, " "))} ${int(v)}`).join(" · ")}.</p><div class="av-rows">` +
         d.infrastructure.map((i) => `<div class="av-row"><div class="row-main"><a class="addr" href="#/wallet/${esc(i.address)}">${esc(i.address)}</a><div class="kv"><span>won on <b>${i.winCount}</b> tokens</span></div><div class="kv faint">${i.reasons.map((r) => `<span>${esc(r)}</span>`).join("")}</div></div></div>`).join("") + `</div>`;
     }
-    h += asOf(d) + CG;
+    h += asOf(d) + `<div id="fp-line"></div>` + CG;
     out.innerHTML = h;
+    fingerprintLine($("#fp-line"));
   } catch (err) { fail(out, err); }
 }
 document.addEventListener("click", (e) => {
@@ -388,6 +389,12 @@ async function renderWallet(address) {
       h += `</tbody></table></div>`;
     }
 
+    // Price charts for its largest calls
+    if (d.charts?.length) {
+      h += `<h2>Price and its trades</h2><p class="faint">Daily closing price from CoinGecko's on-chain data for up to ${int(d.chartLimit)} of its largest calls, with its first buy and last sell from the trades read (UTC dates). Hover or tap for a day's close. What a price did after a wallet sold says nothing about what it does next.</p>`;
+      for (const mint of d.charts) h += `<div class="av-card pchart-card" data-chart="${esc(mint)}"><div class="av-label">${tok(mint)} <span class="faint addr mint">${esc(mint)}</span></div><div class="pchart-box"><p class="faint">Loading the price…</p></div><div class="pchart-notes"></div></div>`;
+    }
+
     // Wins
     h += `<h2>Winning tokens</h2><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Token</th><th class="num">Realized</th><th class="num">Buys / sells</th><th class="num">Bought for</th><th class="num">Sold for</th><th></th></tr></thead><tbody>`;
     for (const x of w.wins) h += `<tr><td>${tok(x.token)}</td><td class="num">${usd(x.realizedUsd, { sign: true })}${ref(x.receiptId)}</td><td class="num">${int(x.buyCount)} / ${int(x.sellCount)}</td><td class="num">${usd(x.buyUsd)}</td><td class="num">${usd(x.sellUsd)}</td><td>${ext(SENTINEL(x.token), "Sentinel")}</td></tr>`;
@@ -414,8 +421,117 @@ async function renderWallet(address) {
     }
     h += list() + asOf(d) + CG;
     out.innerHTML = h;
+    if (d.charts?.length) loadCharts(w.address, d.charts, (m) => d.tokens[m]?.symbol || short(m));
   } catch (err) { fail(out, err); }
 }
+
+// ---------- price charts on the wallet page ----------
+// One series (daily close) in greyscale; entry and exit in the text ink with their own shapes;
+// colour only for the day the price closed 50% below its peak (a collapse, so the risk colour).
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+function priceText(v) {
+  if (!Number.isFinite(v)) return "—";
+  if (v >= 1000) return "$" + Math.round(v).toLocaleString("en-US");
+  if (v >= 1) return "$" + v.toFixed(2);
+  return "$" + Number(v.toPrecision(2)).toLocaleString("en-US", { maximumFractionDigits: 20 });
+}
+function logTicks(min, max) {
+  const out = [];
+  for (let e = Math.floor(Math.log10(min)); e <= Math.ceil(Math.log10(max)); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= min && v <= max) out.push(v); }
+  return out.length > 6 ? out.filter((v) => v.toExponential().startsWith("1")) : out;
+}
+function linTicks(min, max) {
+  const step0 = (max - min) / 4 || max || 1;
+  const p = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 5, 10].map((m) => m * p).find((x) => x >= step0) ?? step0;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(v);
+  return out;
+}
+const MARK = { entry: "first buy", exit: "last sell", fall: "50% below peak" };
+const KEY_ICON = {
+  entry: `<svg class="pchart" width="12" height="12" aria-hidden="true"><path d="M1,11 L11,11 L6,1 Z" class="dot entry"/></svg>`,
+  exit: `<svg class="pchart" width="12" height="12" aria-hidden="true"><path d="M2,2 L10,2 L6,10 Z" class="dot exit"/></svg>`,
+  fall: `<svg class="pchart" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" class="dot fall"/></svg>`,
+};
+function drawChart(box, c) {
+  const W = Math.max(260, Math.floor(box.clientWidth)), H = 230;
+  const pts = c.closes.map(([t, v]) => [t * 1000, v]);
+  if (pts.length < 2) { box.innerHTML = `<p class="faint">— CoinGecko returned fewer than two daily prices for this window, so there is no chart.</p>`; return; }
+  const marks = c.markers.map((m) => ({ ...m, ms: Date.parse(m.at) }));
+  const x0 = Math.min(c.window.fromS * 1000, pts[0][0]), x1 = Math.max(c.window.toS * 1000 - 86400000, pts.at(-1)[0]);
+  const vals = pts.map((p) => p[1]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const log = hi / lo > 20;
+  if (log) { lo /= 1.3; hi *= 1.3; } else { const pad = (hi - lo) * 0.08 || hi * 0.1; lo = Math.max(0, lo - pad); hi += pad; }
+  const M = { l: 58, r: 10, t: 10 + 15 * Math.max(1, marks.length), b: 22 };
+  const X = (ms) => M.l + ((ms - x0) / (x1 - x0 || 1)) * (W - M.l - M.r);
+  const Y = (v) => M.t + (1 - (log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo))) * (H - M.t - M.b);
+  const yt = (log ? logTicks(lo, hi) : linTicks(lo, hi)).filter((v) => v > 0).slice(0, 6);
+  const nx = W < 500 ? 3 : 5;
+  const xt = Array.from({ length: nx }, (_, i) => x0 + ((x1 - x0) * i) / (nx - 1));
+  const closeAt = (ms) => pts.reduce((best, p) => (Math.abs(p[0] - ms) < Math.abs(best[0] - ms) ? p : best), pts[0]);
+  let g = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily price of ${esc(c.symbol || "the token")} with the wallet's trades marked (table view below)" class="pchart">`;
+  for (const v of yt) g += `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${M.l - 6}" y="${Y(v) + 3}" text-anchor="end" class="axis">${priceText(v)}</text>`;
+  g += `<line x1="${M.l}" x2="${W - M.r}" y1="${H - M.b}" y2="${H - M.b}" class="base"/>`;
+  xt.forEach((t, i) => (g += `<text x="${X(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}" class="axis">${new Date(t).toLocaleDateString("en-GB", { day: W < 500 ? undefined : "numeric", month: "short", year: "2-digit", timeZone: "UTC" })}</text>`));
+  g += `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("")}" class="line"/>`;
+  marks.forEach((m, i) => {
+    if (m.ms < x0 - 86400000 || m.ms > x1 + 86400000) return;
+    const x = X(Math.min(Math.max(m.ms, x0), x1)), ly = 11 + 15 * i;
+    const y = Y(closeAt(m.ms)[1]);
+    const anchor = x > W - 110 ? "end" : x < M.l + 55 ? "start" : "middle";
+    g += `<line x1="${x}" x2="${x}" y1="${ly + 4}" y2="${H - M.b}" class="mk ${m.kind}"/>`;
+    g += `<text x="${x}" y="${ly}" text-anchor="${anchor}" class="mlabel ${m.kind}">${esc(`${MARK[m.kind]} ${isoDay(m.ms)}`)}</text>`;
+    if (m.kind === "entry") g += `<path d="M${x - 6},${y + 5} L${x + 6},${y + 5} L${x},${y - 6} Z" class="dot ${m.kind}"/>`;
+    else if (m.kind === "exit") g += `<path d="M${x - 6},${y - 5} L${x + 6},${y - 5} L${x},${y + 6} Z" class="dot ${m.kind}"/>`;
+    else g += `<circle cx="${x}" cy="${y}" r="4.5" class="dot ${m.kind}"/>`;
+  });
+  g += `<line class="cross" y1="${M.t}" y2="${H - M.b}" x1="-10" x2="-10"/><circle class="crossdot" r="4" cx="-10" cy="-10"/><rect class="hit" x="${M.l}" y="0" width="${W - M.l - M.r}" height="${H}"/></svg>`;
+  box.innerHTML = `<div class="pchart-wrap">${g}<div class="tip ptip" hidden></div></div>`;
+  const svg = box.querySelector("svg"), tip = box.querySelector(".ptip"), cross = svg.querySelector(".cross"), dot = svg.querySelector(".crossdot");
+  const hit = svg.querySelector(".hit");
+  const move = (e) => {
+    const r = svg.getBoundingClientRect();
+    const p = closeAt(x0 + ((e.clientX - r.left - M.l) / (W - M.l - M.r)) * (x1 - x0));
+    const px = X(p[0]), py = Y(p[1]);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); dot.setAttribute("cx", px); dot.setAttribute("cy", py);
+    const onDay = marks.filter((m) => isoDay(m.ms) === isoDay(p[0])).map((m) => MARK[m.kind]);
+    tip.hidden = false;
+    tip.textContent = `${isoDay(p[0])} · close ${priceText(p[1])}${onDay.length ? " · " + onDay.join(", ") : ""}`;
+    tip.style.left = Math.min(Math.max(px, 100), W - 100) + "px";
+    tip.style.top = Math.max(py, 44) + "px";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("x1", -10); cross.setAttribute("x2", -10); dot.setAttribute("cx", -10); });
+}
+// Charts load one after another, not all at once.
+async function loadCharts(wallet, mints, tokName) {
+  for (const mint of mints) {
+    const card = [...document.querySelectorAll("[data-chart]")].find((el) => el.dataset.chart === mint);
+    if (!card) return; // the page changed
+    const box = card.querySelector(".pchart-box");
+    try {
+      const c = await api(`/api/chart?wallet=${encodeURIComponent(wallet)}&mint=${encodeURIComponent(mint)}`);
+      c.symbol = c.symbol || tokName(mint);
+      card._redraw = () => drawChart(box, c);
+      card._redraw();
+      const closeOn = (iso) => (c.closes.find(([t]) => isoDay(t * 1000) === iso.slice(0, 10)) ?? [0, NaN])[1];
+      const rows = c.markers.map((m) => `<tr><td>${esc(MARK[m.kind])}</td><td>${esc(m.at.slice(0, 10))}</td><td class="num">${priceText(closeOn(m.at))}</td></tr>`).join("");
+      const rc = c.receipts.map((r) => `<li>${esc(r.endpoint)} · fetched ${esc(r.fetchedAt)}<br>${esc(r.url)}<br>sha256 ${esc(r.bodySha256)}</li>`).join("");
+      const present = new Set(c.markers.map((m) => m.kind));
+      const key = ["entry", "exit", "fall"].filter((k) => present.has(k)).map((k) => `<span>${KEY_ICON[k]}${MARK[k]}</span>`).join("");
+      card.querySelector(".pchart-notes").innerHTML = `<div class="pchart-key">${key}<span class="faint">${int(c.closes.length)} daily closes${c.reachesStart ? "" : " (the start of the window was not reached)"}</span></div>
+        <p class="faint">Prices: ${c.source.kind === "first_pool" ? `daily closes of the token's first pool, <span class="addr">${esc(c.source.pool)}</span> (CoinGecko's main pool for it started after this wallet's first trade)` : "daily closes from CoinGecko's on-chain data for the token"}, in USD.${c.tradeNote ? ` Trades: ${esc(c.tradeNote)}.` : ""}</p>
+        <details class="table"><summary>Table view and ${c.receipts.length} receipt${c.receipts.length === 1 ? "" : "s"}</summary><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Mark</th><th>Date (UTC)</th><th class="num">Close that day</th></tr></thead><tbody>${rows || `<tr><td colspan="3">— no trade dates to mark</td></tr>`}</tbody></table></div><ol class="rc-list">${rc}</ol></details>`;
+    } catch (err) {
+      box.innerHTML = `<p class="faint">— Price chart not available: ${esc(err.message)}</p>`;
+    }
+  }
+}
+let resizeTimer = null;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => document.querySelectorAll("[data-chart]").forEach((c) => c._redraw?.()), 150); });
 
 // ---------- held now ----------
 async function renderHeld() {
@@ -434,6 +550,58 @@ async function renderHeld() {
     h += `</div>` + list() + asOf(d) + CG;
     out.innerHTML = h;
   } catch (err) { fail(out, err); }
+}
+
+// ---------- daily list fingerprint ----------
+const canon = (v) => Array.isArray(v) ? `[${v.map(canon).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}` : JSON.stringify(v);
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const NODE_CHECK = `curl -s https://repeat-winners-production.up.railway.app/api/leaderboard | node -e 'const c=(v)=>Array.isArray(v)?"["+v.map(c).join(",")+"]":v&&typeof v=="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+c(v[k])).join(",")+"}":JSON.stringify(v);let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(require("crypto").createHash("sha256").update(c(JSON.parse(t))).digest("hex")))'`;
+function fpStatus(r) {
+  if (r.signature) return `<span class="av-tag ok">recorded</span> ${ext(r.explorerUrl, "view on Solana Explorer")}`;
+  if (r.sending) return `<span class="av-tag neutral">sending</span>`;
+  return `<span class="av-tag neutral">not recorded</span> <span class="faint">${esc(r.note || "")}</span>`;
+}
+async function renderFingerprints(out) {
+  try {
+    const d = await api("/api/fingerprints");
+    let h = `<div class="prose"><h2>Daily list fingerprint</h2>
+      <p>Once a day, after the update, the leaderboard exactly as <code>/api/leaderboard</code> serves it is written as fixed text (keys in alphabetical order, no spaces) and hashed with SHA-256. ${d.recording ? `The hash is written on Solana (${esc(d.cluster)}) with the Memo program, as <code>${esc(d.memoPrefix)}:&lt;date&gt;:&lt;hash&gt;</code>, by the wallet <span class="addr">${esc(d.recordingWallet)}</span>.` : `On a server with a recording wallet the hash is written on Solana with the Memo program, as <code>${esc(d.memoPrefix)}:&lt;date&gt;:&lt;hash&gt;</code>. This server has no recording wallet, so its fingerprints are computed and shown but not written on Solana.`} One fingerprint per date: the first list of the day.</p>
+      <p>A match shows the list existed, unchanged, when that block was made. It does not show the list is right.</p>
+      <h3>How to check one</h3>
+      <ol><li>Save the list on the day: <code>/api/leaderboard</code>. Lists are kept for 24 hours only (CoinGecko's limit on stored data), so an older list can be checked only by someone who saved it.</li>
+      <li>Hash it: press the button below for today's list, or run this in a terminal with Node:<pre class="code">${esc(NODE_CHECK)}</pre></li>
+      <li>Open the transaction from the table and compare the memo's hash with yours. They must be identical.</li></ol>
+      <p><button class="av-btn" type="button" id="fp-check">Check today's list in this browser</button> <span id="fp-result" class="faint" role="status"></span></p></div>`;
+    if (!d.records.length) h += `<p class="faint">No fingerprint yet: the first one is made after the first update.</p>`;
+    else h += `<div class="av-table-wrap"><table class="av-table fp-table"><thead><tr><th>Date (UTC)</th><th>SHA-256 of the list</th><th>On Solana</th></tr></thead><tbody>${d.records.map((r) => `<tr><td>${esc(r.date)}</td><td class="addr">${esc(r.sha256)}</td><td>${fpStatus(r)}</td></tr>`).join("")}</tbody></table></div>`;
+    out.innerHTML = h;
+    $("#fp-check", out)?.addEventListener("click", async () => {
+      const res = $("#fp-result", out);
+      res.textContent = "Hashing…";
+      try {
+        const list = await fetch("/api/leaderboard").then((r) => r.json());
+        const hash = await sha256hex(canon(list));
+        const date = list.generatedAt ? new Date(list.generatedAt).toISOString().slice(0, 10) : null;
+        const rec = d.records.find((r) => r.date === date);
+        if (!rec) res.textContent = `SHA-256 ${hash}. No fingerprint for ${date ?? "this list"} yet.`;
+        else if (rec.sha256 === hash) res.textContent = `SHA-256 ${hash}: matches the fingerprint of ${date}.`;
+        else res.textContent = `SHA-256 ${hash}: differs from the fingerprint of ${date}. The list was rebuilt later that day (only the first list of a date is fingerprinted), or it changed.`;
+      } catch (e) { res.textContent = "Could not hash the list in this browser."; }
+    });
+  } catch (err) {
+    out.innerHTML = "";
+  }
+}
+async function fingerprintLine(el) {
+  try {
+    const d = await api("/api/fingerprints");
+    const r = d.records[0];
+    if (!r) return;
+    el.innerHTML = `<p class="faint">List fingerprint ${esc(r.date)}: SHA-256 <span class="addr">${esc(r.sha256.slice(0, 16))}…</span> · ${r.signature ? `${ext(r.explorerUrl, "recorded on Solana")}` : "computed, not recorded on Solana"} · <a href="#/about">how to check it</a></p>`;
+  } catch { /* the line is optional */ }
 }
 
 // ---------- how it works ----------
@@ -480,8 +648,10 @@ async function renderAbout() {
     h += `<div class="av-table-wrap"><table class="av-table"><thead><tr><th>CoinGecko endpoint</th><th class="num">Requests</th></tr></thead><tbody>${Object.entries(d.callsByEndpoint).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td class="addr">${esc(k)}</td><td class="num">${int(v)}</td></tr>`).join("")}</tbody></table></div>`;
     h += `<h2>Tokens scanned</h2><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Token</th><th>Why</th><th class="num">Market cap</th></tr></thead><tbody>${d.universe.map((u) => `<tr><td>${esc(u.symbol)} <span class="faint">${esc(u.name)}</span></td><td>${esc(u.picked.join(", ").replace(/_/g, " "))}</td><td class="num">${usd(u.marketCapUsd)}${ref(u.receiptId)}</td></tr>`).join("")}</tbody></table></div>`;
     h += `<div class="prose"><h2>Related</h2><p>${ext("https://avoid-sentinel-production.up.railway.app/", "AVOID Sentinel")} (token risk briefs) · ${ext("https://wallet-hindsight-production.up.railway.app/", "Wallet Hindsight")} (what a wallet's trades would be worth had it held) · ${ext("https://long-tail-ledger-production.up.railway.app/", "Long Tail Ledger")} (what happened to Solana meme tokens) · ${ext("https://avoid.net", "AVOID.NET")}. Source: ${ext("https://github.com/Chadjective/repeat-winners", "github.com/Chadjective/repeat-winners")} (MIT). JSON for other tools: <code>GET /api/token/&lt;mint&gt;</code>.</p></div>`;
+    h += `<div id="fp-out"></div>`;
     h += list() + asOf(d) + CG;
     out.innerHTML = h;
+    renderFingerprints($("#fp-out"));
   } catch (err) { fail(out, err); }
 }
 

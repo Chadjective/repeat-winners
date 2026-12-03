@@ -111,6 +111,15 @@ export interface TokenBehaviour {
   launchAt: string | null;
   firstTradeAt: string | null;
   firstBuyAt: string | null;
+  /** First and last sell among the trades read (for the price chart's exit marker). */
+  firstSellAt?: string | null;
+  lastSellAt?: string | null;
+  /** Buys and sells among the trades read. */
+  buys?: number;
+  sells?: number;
+  /** Whether every trade from the first pool up to `readUntil` was read. */
+  complete?: boolean;
+  readUntil?: string | null;
   hoursAfterLaunch: number | null;
   /** True / false when measured, null when skipped (see skip). */
   earlyEntry: boolean | null;
@@ -140,8 +149,12 @@ export function tokenBehaviour(args: {
   const trades = [...args.trades].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const firstTrade = trades[0] ?? null;
   const firstBuy = trades.find((t) => t.kind === "buy") ?? null;
+  const sellsList = trades.filter((t) => t.kind === "sell");
   const base: TokenBehaviour = {
-    token, launchAt, firstTradeAt: firstTrade?.at ?? null, firstBuyAt: firstBuy?.at ?? null, hoursAfterLaunch: null,
+    token, launchAt, firstTradeAt: firstTrade?.at ?? null, firstBuyAt: firstBuy?.at ?? null,
+    firstSellAt: sellsList[0]?.at ?? null, lastSellAt: sellsList.at(-1)?.at ?? null,
+    buys: trades.length - sellsList.length, sells: sellsList.length, complete, readUntil: args.coveredUntil,
+    hoursAfterLaunch: null,
     earlyEntry: null, earlyEntrySkip: null, fall: null, boughtBeforeFall: null, soldBeforeFall: null, earlyExit: null, earlyExitSkip: null,
     receiptIds: args.receiptIds,
   };
