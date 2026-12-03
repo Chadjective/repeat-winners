@@ -18,9 +18,9 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 
 - `#/` **Who's in**: the token check (home). Also "Check my holdings" with Phantom (read-only: asks for the public address, never a signature).
 - `#/leaderboard`: repeat winners, plus a tab of the wallets set aside as infrastructure and why.
-- `#/wallet/<address>`: one wallet: labels with counts and skips, markers with rule and facts, per-token entry and exit, wins, losses, holdings.
+- `#/wallet/<address>`: one wallet: labels with counts and skips, markers with rule and facts, per-token entry and exit, a daily price chart for up to 4 of its largest calls with its first buy and last sell marked, wins, losses, holdings.
 - `#/held`: tokens held by the most repeat winners.
-- `#/about`: method, rules, track record, limits, request counts, and how to ask for a correction.
+- `#/about`: method, rules, track record, limits, request counts, the daily list fingerprints and how to check one, and how to ask for a correction.
 
 ## API
 
@@ -29,10 +29,12 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 | `GET /api/token/<mint>` (or `?mint=`) | Who's in: matched repeat winners, entry, net flow 24h/7d, labels, markers, track-record summary, receipts. Meant for Sentinel to read too. | 3 for the token, then up to 2 per wallet for the first 6 matched wallets; kept 5 minutes |
 | `GET /api/holdings?wallet=` | A wallet's largest holdings and how many repeat winners hold each | 1 |
 | `GET /api/leaderboard`, `/api/held-now`, `/api/method`, `/api/examples`, `/api/wallet?address=` | Views of the daily result | 0 |
+| `GET /api/chart?wallet=&mint=` | Daily price of one of a wallet's charted calls, with its first buy, last sell and 50% fall marked, and receipts | 1 to 3 per source (about 180 days per request); kept an hour and shared by every wallet that traded the token |
+| `GET /api/fingerprints` | The daily list fingerprints (date, SHA-256, Solana signature or null, explorer link) and today's hash | 0 |
 | `GET /api/track-record` | The track-record test result | 0 |
 | `GET /api/status`, `/api/health` | Update progress and freshness | 0 |
 
-Measured locally on the update of 2026-12-03: token checks took 5 to 7 live requests and 2 to 7 seconds (STONK: 7 requests, 6.8 s; TRUMP: 6, 2.0 s; PENGU: 5, 2.1 s). Limits: 120 API requests per minute per IP, 30 fresh token checks and 10 holdings reads per hour per IP; bad addresses are refused with 400.
+Measured locally on the update of 2026-12-03: token checks took 5 to 7 live requests and 2 to 7 seconds (STONK: 7 requests, 6.8 s; TRUMP: 6, 2.0 s; PENGU: 5, 2.1 s). Measured locally on the update below: the four charts of wallet #7 used 9 OHLCV responses (2 to 3 per chart; two of the four needed the token's first pool, see Method). Limits: 120 API requests per minute per IP, 30 fresh token checks, 60 fresh charts and 10 holdings reads per hour per IP; bad addresses are refused with 400.
 
 ## Method
 
@@ -53,9 +55,29 @@ The run is resumable (state and a run cache under the data directory, deleted af
 
 ### This update (2026-12-03, clean run)
 
-From `data/results.json` of that run: 1,112 CoinGecko requests in 171 s. 160 tokens (3 without a top-trader list), 7,800 top-trader lines, 6,163 distinct wallets, 194 candidates. 138 set aside as infrastructure (two-way trading 110, more than 1,000 tokens 28, CoinGecko label 0), leaving **56 repeat winners**. Markers: zero-cost 27, early entry 4, CoinGecko label 0; 31 wallets carry at least one. Labels given: early entrant 6, early exiter 18, consistent winner 48. In the hand check, 46 of the top 50 candidates were set aside by rule.
+From `data/results.json` of that run (finished 22:29 UTC): 1,122 CoinGecko requests in 173 s. 160 tokens (3 without a top-trader list), 7,800 top-trader lines, 6,172 distinct wallets, 193 candidates. 138 set aside as infrastructure (two-way trading 109, more than 1,000 tokens 29, CoinGecko label 0), leaving **55 repeat winners**. Markers: zero-cost 27, early entry 4, CoinGecko label 0; 31 wallets carry at least one. Labels given: early entrant 6, early exiter 18, consistent winner 47. In the hand check, 46 of the top 50 candidates were set aside by rule. 52 of the 55 wallets have at least one call with a trade date to chart (166 charts over 74 different tokens).
 
-Requests by endpoint: top_traders 160, wallet trades 588, wallet pnl 129, wallet balances 57, token pools 87, market_chart 87, coins/markets 3, coins/list 1.
+Requests by endpoint: top_traders 160, wallet trades 601, wallet pnl 128, wallet balances 56, token pools 85, market_chart 88, coins/markets 3, coins/list 1.
+
+### Price charts (wallet page)
+
+For up to 4 of a wallet's largest calls (the tokens its trades were read for, largest realized result first), the wallet page draws the token's daily closing price in USD from CoinGecko's on-chain OHLCV, from 14 days before the wallet's first trade (never before the first pool) to 180 days after its last sell (never past today). Marked with UTC dates: the **first buy** and **last sell** found in the trades read, and the day the price first **closed 50% below its peak** (the only mark in colour). When the wallet bought nothing (tokens arrived by transfer) there is no entry mark, and the chart says so; when its trades could not be read in full, the chart says up to which date.
+
+CoinGecko's token OHLCV follows the token's main pool. When that pool started after the wallet's first trade, the chart reads the token's first pool instead and names it. Each request returns about 180 days, so a chart takes 1 to 3 requests per source; responses are cached for an hour and shared across wallets, and charts load one at a time.
+
+### Daily list fingerprint (Solana)
+
+Once a day, after the data run, the leaderboard exactly as `/api/leaderboard` serves it is written as canonical JSON (object keys sorted, no whitespace) and hashed with SHA-256. With a recording wallet set, the hash is recorded on Solana with the SPL Memo program (v2, `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) as
+
+```
+repeat-winners:v1:<YYYY-MM-DD>:<sha256>
+```
+
+The date is the UTC day the update finished; only the first list of a date is fingerprinted. Records (date, hash, signature or null) are kept in `fingerprints.json` in the data directory and shown on the How it works page with an explorer link, and on the leaderboard.
+
+At most one transaction per date, across restarts: the transaction is signed first and its signature saved before it is sent. After a restart, a saved signature is looked up on chain; a new transaction is sent only when the old one is not on chain and its blockhash has expired, so it can never land. With `RECORDING_WALLET_SECRET` unset, fingerprints are computed and shown but nothing is sent, and the app runs as normal.
+
+How to check one: save `/api/leaderboard` on the day (lists are kept 24 hours, CoinGecko's limit, so only someone who saved a list can check it later), hash it with the button on the How it works page or the Node one-liner shown there, and compare with the memo of the transaction. A match shows the list existed unchanged at that block's time; it does not show the list is right.
 
 ### Track-record test
 
@@ -82,6 +104,7 @@ Corrections: open an issue on this repository. They are reviewed on request, in 
 - `/onchain/networks/solana/tokens/{token}/trades`
 - `/onchain/wallets/{wallet}/pnl`, `/onchain/wallets/{wallet}/balances`
 - `/onchain/networks/solana/wallets/{wallet}/trades`
+- `/onchain/networks/solana/tokens/{token}/ohlcv/day` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` (price charts)
 
 ## Run it
 
@@ -94,11 +117,15 @@ npm run pipeline                         # one update from the command line (-- 
 npx tsx scripts/hand-check.ts            # rewrite data/hand-check.md from the latest result
 npx tsx scripts/track-record.ts ../long-tail-ledger 300
 npm test && npm run typecheck
+node scripts/screenshots.cjs http://localhost:3000 <wallet>          # every page, both themes, 1200px and 390px
+node scripts/screenshots-detail.cjs http://localhost:3000 <wallet>   # price charts and the fingerprint section
 ```
 
-Settings: `PORT`, `COINGECKO_PRO_API_KEY`, `REPEAT_WINNERS_DATA_DIR` (default `./data`; use a persistent volume such as `/data`). Results and caches stay in that directory and are never committed; anything older than 24 hours is refreshed or discarded.
+Settings: `PORT`, `COINGECKO_PRO_API_KEY`, `REPEAT_WINNERS_DATA_DIR` (default `./data`; use a persistent volume such as `/data`). Results and caches stay in that directory and are never committed; anything older than 24 hours is refreshed or discarded. The fingerprint records (`fingerprints.json`, hashes and signatures only) stay there too and are kept.
 
-`engine/` is the shared data engine copied from AVOID Sentinel (`engine/VERSION`), unchanged.
+Fingerprint recording: `RECORDING_WALLET_SECRET` (the recording wallet's secret key as a JSON array of 64 numbers, the Solana CLI keypair format; set it as a secret in the host, never in a file in the repository), `SOLANA_CLUSTER` (default `mainnet-beta`), `SOLANA_RPC_URL` (default the cluster's public RPC). Each record costs one Solana transaction fee, so the wallet needs a little SOL.
+
+`engine/` is the shared data engine copied from AVOID Sentinel (`engine/VERSION`), with one addition: `poolOhlcv` in `engine/src/coingecko.ts` (a pool's daily OHLCV, for the price-chart fallback). The Solana recording code follows Sentinel's `sentinel/src/record.ts`.
 
 ## Attribution and licence
 

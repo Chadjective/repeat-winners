@@ -20,7 +20,7 @@ if (wallet) pages.push(["wallet", `#/wallet/${wallet}`]);
       page.on("pageerror", (e) => errors.push(String(e)));
       for (const [name, hash] of pages) {
         await page.goto(`${base}/${hash}`);
-        await page.waitForTimeout(name === "check" ? 9000 : 1800);
+        await page.waitForTimeout(name === "check" ? 9000 : name === "wallet" ? 6000 : 1800);
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
         const file = `screenshots/${name}-${tag}-${theme}.png`;
         await page.screenshot({ path: file, fullPage: name !== "about" && name !== "board" });
