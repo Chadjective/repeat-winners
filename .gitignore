@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# CoinGecko's API terms forbid redistributing data and ask that stored data be
+# refreshed at least every 24 hours, so saved API responses and derived results
+# never leave this machine.
+.cache/
+data/raw/
+data/results/
+screenshots/
+*.log
+# Pipeline state and derived results (REPEAT_WINNERS_DATA_DIR defaults to ./data)
+data/run/
+data/results.json
+data/results.json.tmp

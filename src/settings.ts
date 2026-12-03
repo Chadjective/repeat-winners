@@ -1,0 +1,57 @@
+/** Settings from environment variables first, then a local .env file. */
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseDotEnv } from "../engine/src/config.js";
+import { CoinGecko } from "../engine/src/coingecko.js";
+import { DiskCache, MAX_CACHE_AGE_MS, type CacheEntry } from "../engine/src/cache.js";
+import type { FetchLike } from "../engine/src/http.js";
+
+export function settings(cwd = process.cwd()) {
+  const file = join(cwd, ".env");
+  const env = { ...(existsSync(file) ? parseDotEnv(readFileSync(file, "utf8")) : {}), ...process.env };
+  const apiKey = env.COINGECKO_PRO_API_KEY || (env.CG_KEY_FROM_PROXY === "1" ? "injected-by-proxy" : "");
+  return {
+    apiKey,
+    baseUrl: env.COINGECKO_BASE_URL || "https://pro-api.coingecko.com/api/v3",
+    dataDir: resolve(cwd, env.REPEAT_WINNERS_DATA_DIR || "data"),
+    port: Number(env.PORT ?? 3000),
+  };
+}
+
+/**
+ * A cache that belongs to one pipeline run. Everything saved during the run
+ * stays usable until the run ends (so a crash resumes without repeating calls),
+ * but never past CoinGecko's 24-hour limit. Each run starts with an empty one.
+ */
+export class RunCache extends DiskCache {
+  override get(key: string, _maxAgeMs: number): CacheEntry | undefined {
+    return super.get(key, MAX_CACHE_AGE_MS);
+  }
+}
+
+/** Counts every HTTP request actually sent (cache hits are not requests). */
+export class CallCounter {
+  calls = 0;
+  readonly byEndpoint: Record<string, number> = {};
+  wrap(inner: FetchLike = globalThis.fetch as unknown as FetchLike): FetchLike {
+    return (url, init) => {
+      this.calls++;
+      const path = new URL(url).pathname.replace(/\/api\/v3/, "");
+      const key = path
+        .replace(/\/tokens\/[^/]+/, "/tokens/{token}")
+        .replace(/\/wallets\/[^/]+/, "/wallets/{wallet}");
+      this.byEndpoint[key] = (this.byEndpoint[key] ?? 0) + 1;
+      return inner(url, init);
+    };
+  }
+}
+
+export function makeClient(opts: { apiKey: string; baseUrl: string; cacheDir: string; counter: CallCounter; perMinute?: number }): CoinGecko {
+  return new CoinGecko({
+    apiKey: opts.apiKey,
+    baseUrl: opts.baseUrl,
+    cache: new RunCache(opts.cacheDir),
+    fetchImpl: opts.counter.wrap(),
+    perMinute: opts.perMinute ?? 300,
+  });
+}

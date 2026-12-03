@@ -1,0 +1,104 @@
+{
+ "note": "Tokens launched or promoted by a well-known person or state. Chosen by hand; outcomes come from the study.",
+ "tokens": [
+  {
+   "coingecko_id": "official-trump",
+   "person": "Donald Trump",
+   "symbol": "trump",
+   "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+   "avoid_slug": "trump-memecoin-presidential-conflict-of-interest-and-retail-losses",
+   "avoid_match": "by address"
+  },
+  {
+   "coingecko_id": "melania-meme",
+   "person": "Melania Trump",
+   "symbol": "melania",
+   "mint": "FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P",
+   "avoid_slug": "melania-memecoin",
+   "avoid_match": "by address"
+  },
+  {
+   "coingecko_id": "libra-5",
+   "person": "Javier Milei (promoted)",
+   "symbol": "libra",
+   "mint": "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU",
+   "avoid_slug": "libra-token",
+   "avoid_match": "by address"
+  },
+  {
+   "coingecko_id": "mother-iggy",
+   "person": "Iggy Azalea",
+   "symbol": "mother",
+   "mint": "3S8qX1MsMqRbiwKg2cQyx7nis1oHMgaCuc9c4VfvVdPN",
+   "avoid_slug": "iggy-azalea-mother-memecoin",
+   "avoid_match": "by address"
+  },
+  {
+   "coingecko_id": "hawk-tuah",
+   "person": "Haliey Welch (Hawk Tuah)",
+   "symbol": "hawktuah",
+   "mint": "4GFe6MBDorSy5bLbiUMrgETr6pZcjyfxMDm5ehSgpump",
+   "avoid_slug": "hawk",
+   "avoid_match": "by name, checked against the page"
+  },
+  {
+   "coingecko_id": "daddy-tate",
+   "person": "Andrew Tate",
+   "symbol": "daddy",
+   "mint": "4Cnk9EPnW5ixfLZatCPJjDB1PUtcRpVVgTQukm9epump",
+   "avoid_slug": null
+  },
+  {
+   "coingecko_id": "stool-prisondente",
+   "person": "Dave Portnoy",
+   "symbol": "jailstool",
+   "mint": "AxriehR6Xw3adzHopnvMn7GcpRFcD41ddpiTWMg6pump",
+   "avoid_slug": null
+  },
+  {
+   "coingecko_id": "yzy",
+   "person": "Kanye West (YZY)",
+   "symbol": "yzy",
+   "mint": "DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY",
+   "avoid_slug": "yzy-money",
+   "avoid_match": "by name"
+  },
+  {
+   "coingecko_id": "jason-derulo",
+   "person": "Jason Derulo",
+   "symbol": "jason",
+   "mint": "6SUryVEuDz5hqAxab6QrGfbzWvjN8dC7m29ezSvDpump",
+   "avoid_slug": null
+  },
+  {
+   "coingecko_id": "timeless-davido",
+   "person": "Davido",
+   "symbol": "davido",
+   "mint": "9LAjk5F4rFetELE4CygcBbZ5hYc2QhRrbJjfm5Q26jWM",
+   "avoid_slug": "davido",
+   "avoid_match": "by name"
+  },
+  {
+   "coingecko_id": "soulja-coin",
+   "person": "Soulja Boy",
+   "symbol": "sboy",
+   "mint": "G3ukjeHBrDJ1zUFr6KandnW4bPcjmvK3qL2uATRb3F63",
+   "avoid_slug": "soulja-boy-deandre-cortez-way",
+   "avoid_match": "by name"
+  },
+  {
+   "coingecko_id": "lil-pump",
+   "person": "Lil Pump",
+   "symbol": "lilpump",
+   "mint": "9vrGUHwsC8LyLjQoh3zJb9S53x7A88u49La63qPB6F5t",
+   "avoid_slug": null
+  },
+  {
+   "coingecko_id": "central-african-republic-meme",
+   "person": "Central African Republic (state)",
+   "symbol": "car",
+   "mint": "7oBYdEhV4GkXC19ZfgAvXpJWp2Rn9pm1Bx2cVNxFpump",
+   "avoid_slug": null
+  }
+ ]
+}

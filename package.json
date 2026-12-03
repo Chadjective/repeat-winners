@@ -1,0 +1,25 @@
+{
+  "name": "repeat-winners",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Repeat Winners: Solana wallets that took profit on many different meme tokens, with their full record, current holdings and rule-based markers. Long Tail hackathon entry.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "pipeline": "tsx src/cli.ts",
+    "start": "tsx src/server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "tsx": "^4.19.2"
+  }
+}
