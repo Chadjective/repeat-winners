@@ -52,7 +52,8 @@ export function readCopyCheck(...files: string[]): CopyCheckResult | null {
     if (!existsSync(f)) continue;
     try {
       const v = JSON.parse(readFileSync(f, "utf8"));
-      if (v?.version === COPY_VERSION) return v as CopyCheckResult;
+      // An empty run (no pairs priced) never hides an earlier real result.
+      if (v?.version === COPY_VERSION && v.sample?.pairsUsed > 0) return v as CopyCheckResult;
     } catch { /* try the next one */ }
   }
   return null;
@@ -130,6 +131,9 @@ export async function runCopyCheck(opts: CopyRunOptions): Promise<CopyCheckResul
   eligible.sort((a, b) => (a.wallet + a.token < b.wallet + b.token ? -1 : 1));
   const order = seededShuffle(eligible, `${COPY.seed}:${listDate(r.generatedAt)}`);
   log(`copy check: ${eligible.length} eligible wallet-token pairs; sampling up to ${want}`);
+  // A list built before the daily scan kept trade times has no pairs to copy: stop rather than
+  // write an empty result over the last real one. The next daily update will have them.
+  if (eligible.length === 0) throw new Error("this list has no wallet-token pairs with trade times; waiting for the next daily update");
 
   // SOL: CoinGecko's hourly SOL price (market chart over 89-day ranges), shared by every pair.
   const solSeries = new CandleSeries(HOUR, "point");

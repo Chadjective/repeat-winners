@@ -207,3 +207,28 @@ describe("sample and relevant trades", () => {
     expect([...a].sort((x, y) => x - y)).toEqual(xs);
   });
 });
+
+describe("an empty run never replaces a real result", () => {
+  it("reads past a saved result with no pairs priced to the committed snapshot", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { readCopyCheck } = await import("../src/copyRun.js");
+    const dir = mkdtempSync(join(tmpdir(), "copy-"));
+    const empty = join(dir, "empty.json"), real = join(dir, "real.json");
+    writeFileSync(empty, JSON.stringify({ version: 1, sample: { pairsUsed: 0 } }));
+    writeFileSync(real, JSON.stringify({ version: 1, sample: { pairsUsed: 12 } }));
+    expect(readCopyCheck(empty, real)?.sample.pairsUsed).toBe(12);
+    expect(readCopyCheck(empty)).toBeNull();
+  });
+
+  it("stops before writing when the list has no pairs with trade times", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { runCopyCheck } = await import("../src/copyRun.js");
+    const results = { generatedAt: "2026-12-03T22:25:23.891Z", wallets: [{ address: "W", behaviour: [{ token: "T", complete: true }] }] } as any;
+    await expect(runCopyCheck({ results, dataDir: mkdtempSync(join(tmpdir(), "copy-")), apiKey: "x", baseUrl: "http://127.0.0.1:9" } as any))
+      .rejects.toThrow(/no wallet-token pairs/);
+  });
+});
