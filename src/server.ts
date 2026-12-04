@@ -196,7 +196,7 @@ function status() {
     ready: !!results,
     running,
     progress,
-    lastError: lastError ? "The last update did not finish; it will resume at the next check." : null,
+    lastError: !s.apiKey ? "COINGECKO_PRO_API_KEY is not set: copy .env.example to .env, add your CoinGecko API key and restart." : lastError ? "The last update did not finish; it will resume at the next check." : null,
     dataAsOf: results?.dataAsOf ?? null,
     expiresAt: results?.expiresAt ?? null,
     generatedAt: results?.generatedAt ?? null,

@@ -168,7 +168,8 @@ Node 22.
 
 ```bash
 npm ci
-COINGECKO_PRO_API_KEY=... npm start     # server on PORT (default 3000); first update starts on its own
+cp .env.example .env                     # add COINGECKO_PRO_API_KEY
+npm start                                # server on PORT (default 3000); first update starts on its own
 npm run pipeline                         # one update from the command line (-- --small for a quick check)
 npx tsx scripts/hand-check.ts            # rewrite data/hand-check.md from the latest result
 npx tsx scripts/track-record.ts ../long-tail-ledger 300
