@@ -4,6 +4,15 @@
 
 Part of the [AVOID.NET](https://avoid.net) family with [Sentinel](https://avoid-sentinel-production.up.railway.app/), [Wallet Hindsight](https://wallet-hindsight-production.up.railway.app/) and [Long Tail Ledger](https://long-tail-ledger-production.up.railway.app/).
 
+**Live: https://repeat-winners-production.up.railway.app/** · Screenshots from the live site, 4 December 2026 (dark theme).
+
+![Who's in this token: repeat winners holding or trading it, with their markers](docs/images/rw-check.png)
+*Who's in this token: repeat winners holding or trading it, with their markers.*
+
+<img src="docs/images/rw-wallet.png" width="49%" alt="A wallet's full record, losses included, and the rule behind each marker"> <img src="docs/images/rw-copy.png" width="49%" alt="If you'd copied them: the same trades 5 minutes, 1 hour and 1 day late">
+
+*Left: a wallet's full record, losses included, and the rule behind each marker. Right: if you'd copied them: the same trades 5 minutes, 1 hour and 1 day late.*
+
 ## Why it matters for the Trading track
 
 Meme-token traders watch "smart money", but most lists of smart wallets are full of pools, routers and bots, show only the wins, and give no way to check a figure. Repeat Winners:
