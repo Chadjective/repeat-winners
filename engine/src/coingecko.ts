@@ -138,6 +138,10 @@ export class CoinGecko {
   coinMarketChart(coinId: string, days: number | "max" = "max"): Promise<Sourced<any>> {
     return this.http.get("coin_market_chart", `/coins/${coinId}/market_chart`, { vs_currency: "usd", days, interval: "daily" }, TTL.history);
   }
+  /** Prices over a range (unix seconds); CoinGecko returns hourly points for ranges of 1 to 90 days. */
+  coinMarketChartRange(coinId: string, fromS: number, toS: number): Promise<Sourced<any>> {
+    return this.http.get("coin_market_chart_range", `/coins/${coinId}/market_chart/range`, { vs_currency: "usd", from: fromS, to: toS }, TTL.history);
+  }
   coinsMarkets(opts: { category?: string; page?: number; perPage?: number } = {}): Promise<Sourced<any>> {
     return this.http.get("coins_markets", `/coins/markets`, { vs_currency: "usd", category: opts.category, page: opts.page ?? 1, per_page: opts.perPage ?? 250 }, TTL.lists);
   }

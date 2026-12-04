@@ -1,0 +1,227 @@
+{
+ "version": 1,
+ "asOf": "2026-12-04T14:19:54.508Z",
+ "listGeneratedAt": "2026-12-03T22:29:34.610Z",
+ "listDate": "2026-12-03",
+ "question": "If someone had copied the repeat winners' trades, buying a set time after each of their buys and selling the same share a set time after each of their sells, what would they have made, compared with the wallets themselves and with holding SOL?",
+ "sentence": "On 295 copied buys, copying an hour late turned the wallets' median +13% per buy into +12% (5 minutes late +12%, a day late +9%), against +2% for holding SOL over the same periods.",
+ "method": [
+  "Sample: a seeded random sample of up to 40 wallet-token pairs from today's repeat winners (seed \"repeat-winners:copy-check:v1:<list date>\"), among pairs whose trades the daily scan read in full and that include at least one buy.",
+  "Trades: the wallet's trades in the token from its first trade there, for up to 180 days (CoinGecko wallet trades). Its first 10 buys on the token are copied.",
+  "Copy rule: $100 per copied buy, bought the set delay after the wallet's buy. Each time the wallet sells, the copy sells the same share of what it holds, the same delay later. When the wallet sells more than the trades read show it bought (tokens that arrived by transfer), the copy sells everything. Whatever is still held at the end is valued at the token's latest hourly price.",
+  "Prices: CoinGecko on-chain OHLCV for the token (its main pool, or its first pool when the main pool has no candle then). Delays up to an hour use minute candles, the 1-day delay uses hourly candles. The price is the close of the candle containing the delayed time, or of the first candle after it, if that starts within 15 minutes (minute candles) or 3 hours (hourly candles). With no such candle the buy is marked \"no price\" and left out, and so is a copied buy when one of its later sales has no price.",
+  "The wallets' own result: the same $100-per-buy rule at the prices they actually traded at (the trade's USD value over its tokens). Holding SOL: the same rule with CoinGecko's hourly SOL price (the first hourly price at or after each of the copy's times). All are counted on the same buys, so every column compares like with like.",
+  "Returns: per copied buy, (sales + value still held) \u00f7 $100 \u2212 1. Median across copied buys; total = all money back \u00f7 all money in \u2212 1. Fees and slippage are ignored; the \"with 2% cost\" figures take 1% on each buy and 1% on each sale and on the final valuation.",
+  "\"At once (candle price)\" copies with no delay but at candle prices, to show how much of any gap comes from candles rather than from being late."
+ ],
+ "limits": [
+  "Today's list: the wallets are on it because they took profit. Copying them looked back from today favours them (survivorship); someone copying in real time would not have known which wallets would make the list.",
+  "Sample: 40 wallet-token pairs, not all of them; at most 10 buys per pair. Pairs whose prices would need many requests (very active trading spread over months) are skipped, which leans the sample toward quieter pairs.",
+  "Trades after 180 days are not read; positions still open then, or today, are valued at the latest price.",
+  "The 1-day delay uses hourly candles, so moves within the hour are hidden; minute candles hide moves within the minute.",
+  "Fees, slippage and price impact are ignored (see the 2% variant). Real copying of thin meme pools would usually do worse.",
+  "Describes the past. It is not a forecast and not advice to copy, buy or sell anything."
+ ],
+ "params": {
+  "stakeUsd": 100,
+  "roundTripCost": 0.02,
+  "maxBuysPerPair": 10,
+  "readDays": 180,
+  "minuteWindowMin": 15,
+  "hourWindowHours": 3,
+  "samplePairs": 40,
+  "maxPriceRequestsPerPair": 30,
+  "requestBudget": 1200,
+  "seed": "repeat-winners:copy-check:v1"
+ },
+ "sample": {
+  "eligiblePairs": 86,
+  "tried": 41,
+  "pairsUsed": 40,
+  "wallets": 22,
+  "tokens": 27,
+  "skipped": {
+   "needing more than 30 price requests": 1
+  }
+ },
+ "rows": [
+  {
+   "key": "0s",
+   "label": "at once (candle price)",
+   "delaySeconds": 0,
+   "copiedBuys": 308,
+   "counted": 308,
+   "excluded": {},
+   "pairs": 40,
+   "wallets": 22,
+   "tokens": 27,
+   "stillOpen": 62,
+   "copy": {
+    "medianReturn": 0.13795919760780362,
+    "totalReturn": 3.3262486466066408,
+    "shareMadeMoney": 0.7012987012987013,
+    "stakedUsd": 30800,
+    "pnlUsd": 102448.45831548455
+   },
+   "copyWithCost": {
+    "medianReturn": 0.11531380957540849,
+    "totalReturn": 3.2401562985391683,
+    "shareMadeMoney": 0.6331168831168831,
+    "stakedUsd": 30800,
+    "pnlUsd": 99796.81399500639
+   },
+   "own": {
+    "medianReturn": 0.15185880603804247,
+    "totalReturn": 3.5934497978895816,
+    "shareMadeMoney": 0.685064935064935,
+    "stakedUsd": 30800,
+    "pnlUsd": 110678.25377499912
+   },
+   "sol": {
+    "medianReturn": 0.012772548333487288,
+    "totalReturn": 0.03231359893105146,
+    "shareMadeMoney": 0.5876623376623377,
+    "stakedUsd": 30800,
+    "pnlUsd": 995.258847076384
+   }
+  },
+  {
+   "key": "5m",
+   "label": "5 minutes late",
+   "delaySeconds": 300,
+   "copiedBuys": 308,
+   "counted": 308,
+   "excluded": {},
+   "pairs": 40,
+   "wallets": 22,
+   "tokens": 27,
+   "stillOpen": 62,
+   "copy": {
+    "medianReturn": 0.12487010629409245,
+    "totalReturn": 3.103970886665871,
+    "shareMadeMoney": 0.6785714285714286,
+    "stakedUsd": 30800,
+    "pnlUsd": 95602.30330930882
+   },
+   "copyWithCost": {
+    "medianReturn": 0.10248519117883981,
+    "totalReturn": 3.0223018660212126,
+    "shareMadeMoney": 0.6525974025974026,
+    "stakedUsd": 30800,
+    "pnlUsd": 93086.89747345334
+   },
+   "own": {
+    "medianReturn": 0.15185880603804247,
+    "totalReturn": 3.5934497978895816,
+    "shareMadeMoney": 0.685064935064935,
+    "stakedUsd": 30800,
+    "pnlUsd": 110678.25377499912
+   },
+   "sol": {
+    "medianReturn": 0.012906654914392579,
+    "totalReturn": 0.03229814367199246,
+    "shareMadeMoney": 0.5876623376623377,
+    "stakedUsd": 30800,
+    "pnlUsd": 994.7828250973653
+   }
+  },
+  {
+   "key": "1h",
+   "label": "1 hour late",
+   "delaySeconds": 3600,
+   "copiedBuys": 308,
+   "counted": 295,
+   "excluded": {
+    "no_price": 13
+   },
+   "pairs": 38,
+   "wallets": 22,
+   "tokens": 26,
+   "stillOpen": 59,
+   "copy": {
+    "medianReturn": 0.12034528523442578,
+    "totalReturn": 2.2052438503520246,
+    "shareMadeMoney": 0.6644067796610169,
+    "stakedUsd": 29500,
+    "pnlUsd": 65054.693585384724
+   },
+   "copyWithCost": {
+    "medianReturn": 0.09805041405826076,
+    "totalReturn": 2.1414594977300214,
+    "shareMadeMoney": 0.6101694915254238,
+    "stakedUsd": 29500,
+    "pnlUsd": 63173.05518303563
+   },
+   "own": {
+    "medianReturn": 0.13465796954939568,
+    "totalReturn": 3.2857295401628424,
+    "shareMadeMoney": 0.6813559322033899,
+    "stakedUsd": 29500,
+    "pnlUsd": 96929.02143480384
+   },
+   "sol": {
+    "medianReturn": 0.015688661858876074,
+    "totalReturn": 0.037506036765553086,
+    "shareMadeMoney": 0.6169491525423729,
+    "stakedUsd": 29500,
+    "pnlUsd": 1106.4280845838184
+   }
+  },
+  {
+   "key": "1d",
+   "label": "1 day late",
+   "delaySeconds": 86400,
+   "copiedBuys": 308,
+   "counted": 298,
+   "excluded": {
+    "not_yet": 10
+   },
+   "pairs": 39,
+   "wallets": 22,
+   "tokens": 26,
+   "stillOpen": 62,
+   "copy": {
+    "medianReturn": 0.08673733582071597,
+    "totalReturn": 2.015810976556354,
+    "shareMadeMoney": 0.6342281879194631,
+    "stakedUsd": 29800,
+    "pnlUsd": 60071.16710137935
+   },
+   "copyWithCost": {
+    "medianReturn": 0.06511126283788382,
+    "totalReturn": 1.9557963381228838,
+    "shareMadeMoney": 0.5838926174496645,
+    "stakedUsd": 29800,
+    "pnlUsd": 58282.730876061934
+   },
+   "own": {
+    "medianReturn": 0.15185880603804247,
+    "totalReturn": 3.450333898087373,
+    "shareMadeMoney": 0.6812080536912751,
+    "stakedUsd": 29800,
+    "pnlUsd": 102819.95016300373
+   },
+   "sol": {
+    "medianReturn": 0.009007525736797195,
+    "totalReturn": 0.0370165877144073,
+    "shareMadeMoney": 0.6845637583892618,
+    "stakedUsd": 29800,
+    "pnlUsd": 1103.0943138893344
+   }
+  }
+ ],
+ "calls": 565,
+ "callsByEndpoint": {
+  "/coins/{id}/market_chart/range": 21,
+  "/onchain/networks/solana/wallets/{wallet}/trades": 249,
+  "/onchain/networks/solana/tokens/{token}/ohlcv/minute": 204,
+  "/onchain/networks/solana/tokens/{token}/ohlcv/hour": 74,
+  "/onchain/networks/solana/pools/{pool}/ohlcv/minute": 15,
+  "/onchain/networks/solana/pools/{pool}/ohlcv/hour": 2
+ },
+ "responses": {
+  "count": 430,
+  "digest": "210ee09666ecd6dd2dbfa1030bf17d487e1734f7174a452179dc996bb492f4a9"
+ },
+ "durationSec": 256
+}

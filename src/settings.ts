@@ -20,6 +20,8 @@ export function settings(cwd = process.cwd()) {
     cluster,
     rpcUrl: env.SOLANA_RPC_URL || (cluster === "mainnet-beta" ? "https://api.mainnet-beta.solana.com" : `https://api.${cluster}.solana.com`),
     recordingSecret: env.RECORDING_WALLET_SECRET || null,
+    // Days to keep each day's hashed leaderboard (served at /api/leaderboard?date=); unset keeps them all.
+    leaderboardArchiveDays: env.LEADERBOARD_ARCHIVE_DAYS && Number(env.LEADERBOARD_ARCHIVE_DAYS) > 0 ? Number(env.LEADERBOARD_ARCHIVE_DAYS) : null,
   };
 }
 
@@ -47,6 +49,7 @@ export class CallCounter {
       const key = path
         .replace(/\/tokens\/[^/]+/, "/tokens/{token}")
         .replace(/\/wallets\/[^/]+/, "/wallets/{wallet}")
+        .replace(/\/pools\/[^/]+\/ohlcv/, "/pools/{pool}/ohlcv")
         .replace(/^\/coins\/(?!markets|list)[^/]+\//, "/coins/{id}/");
       this.byEndpoint[key] = (this.byEndpoint[key] ?? 0) + 1;
       this.onCall?.();

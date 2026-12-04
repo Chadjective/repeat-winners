@@ -17,3 +17,6 @@ data/results.json.tmp
 data/live-cache/
 data/fingerprints.json
 data/fingerprints.json.tmp
+data/leaderboards/
+data/copy-run/
+data/copy-check.json.tmp
