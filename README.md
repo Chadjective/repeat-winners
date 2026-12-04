@@ -20,6 +20,7 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 - `#/leaderboard`: repeat winners, plus a tab of the wallets set aside as infrastructure and why.
 - `#/wallet/<address>`: one wallet: labels with counts and skips, markers with rule and facts, per-token entry and exit, a daily price chart for up to 4 of its largest calls with its first buy and last sell marked, wins, losses, holdings.
 - `#/held`: tokens held by the most repeat winners.
+- `#/copy`: **If you copied them**: what following these wallets 5 minutes, an hour or a day late would have made, against their own result and holding SOL.
 - `#/about`: method, rules, track record, limits, request counts, the daily list fingerprints and how to check one, and how to ask for a correction.
 
 ## API
@@ -32,6 +33,8 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 | `GET /api/chart?wallet=&mint=` | Daily price of one of a wallet's charted calls, with its first buy, last sell and 50% fall marked, and receipts | 1 to 3 per source (about 180 days per request); kept an hour and shared by every wallet that traded the token |
 | `GET /api/fingerprints` | The daily list fingerprints (date, SHA-256, Solana signature or null, explorer link) and today's hash | 0 |
 | `GET /api/track-record` | The track-record test result | 0 |
+| `GET /api/copy-check` | "If you'd copied them": aggregates per delay, method, limits, sample, request counts | 0 (the job runs after each update; see below) |
+| `GET /api/leaderboard?date=YYYY-MM-DD` | The exact text hashed for that date's fingerprint (see Verifying records) | 0 |
 | `GET /api/status`, `/api/health` | Update progress and freshness | 0 |
 
 Measured locally on the update of 2026-12-03: token checks took 5 to 7 live requests and 2 to 7 seconds (STONK: 7 requests, 6.8 s; TRUMP: 6, 2.0 s; PENGU: 5, 2.1 s). Measured locally on the update below: the four charts of wallet #7 used 9 OHLCV responses (2 to 3 per chart; two of the four needed the token's first pool, see Method). Limits: 120 API requests per minute per IP, 30 fresh token checks, 60 fresh charts and 10 holdings reads per hour per IP; bad addresses are refused with 400.
@@ -77,7 +80,49 @@ The date is the UTC day the update finished; only the first list of a date is fi
 
 At most one transaction per date, across restarts: the transaction is signed first and its signature saved before it is sent. After a restart, a saved signature is looked up on chain; a new transaction is sent only when the old one is not on chain and its blockhash has expired, so it can never land. With `RECORDING_WALLET_SECRET` unset, fingerprints are computed and shown but nothing is sent, and the app runs as normal.
 
-How to check one: save `/api/leaderboard` on the day (lists are kept 24 hours, CoinGecko's limit, so only someone who saved a list can check it later), hash it with the button on the How it works page or the Node one-liner shown there, and compare with the memo of the transaction. A match shows the list existed unchanged at that block's time; it does not show the list is right.
+How to check one: see [Verifying records](#verifying-records).
+
+### If you'd copied them
+
+`src/copyCheck.ts` (arithmetic) and `src/copyRun.ts` (the job) answer: had someone copied the repeat winners' trades, buying N after each of their buys and selling the same share N after each of their sells, what would they have made, for N = 5 minutes, 1 hour and 1 day, against the wallets' own result on the same trades and against holding SOL over the same periods? A fourth row copies with no delay at candle prices, to show how much of any gap comes from the price source rather than from being late.
+
+- **Sample**: a seeded random sample of up to 40 wallet-token pairs (seed `repeat-winners:copy-check:v1:<list date>`) among pairs whose trades the daily scan read in full and that include a buy; the wallet's trades from its first trade on the token for up to 180 days; its first 10 buys per token are copied. Pairs whose prices would need more than 30 requests are skipped (counted); the job stops at 1,200 requests.
+- **Copy rule**: $100 per copied buy; each wallet sale makes the copy sell the same share of what it holds (sale ÷ the wallet's holding from the trades read; more than it holds sells everything). Positions still open at the end are valued at the token's latest hourly close.
+- **Prices**: CoinGecko on-chain OHLCV of the token (its first pool when the main pool has no candle then): minute candles for delays up to an hour, hourly candles for the 1-day delay. The price is the close of the candle containing the delayed time, or of the first candle after it if it starts within 15 minutes (minute) or 3 hours (hourly). Otherwise the buy is "no price" and left out (so is a buy when a later sale it would join has no price), and delayed times after now are "not yet"; both are counted. The wallets' own result applies the same rule at their actual trade prices (USD value ÷ tokens). SOL uses CoinGecko's hourly SOL price (`/coins/solana/market_chart/range`). Every column is counted on the same buys.
+- **Returns**: per copied buy, value ÷ $100 − 1; median, total (all money back ÷ all money in − 1) and share of buys that made money. Fees and slippage are ignored; a variant takes a flat 2% round trip (1% on the buy, 1% on each sale and on the final valuation).
+- The server runs it after each update (once per list; one attempt per six hours if it fails). Its responses sit in a run cache that is deleted at the end; only `copy-check.json` (aggregates, no prices or trades) is kept. `data/copy-check.json` is the committed snapshot of the run below.
+
+Result of the run on the 2026-12-03 list (`data/copy-check.json`): 40 wallet-token pairs (22 wallets, 27 tokens; 41 drawn, 1 skipped for request cost), 308 copied buys. *On 295 copied buys, copying an hour late turned the wallets' median +13% per buy into +12% (5 minutes late +12%, a day late +9%), against +2% for holding SOL over the same periods.*
+
+| Copied | Counted | Copy median | Copy, 2% cost | Their own median | SOL median | Copy total | Their own total | Copies that made money |
+|---|---|---|---|---|---|---|---|---|
+| at once (candle price) | 308 of 308 | +13.8% | +11.5% | +15.2% | +1.3% | +333% | +359% | 70% |
+| 5 minutes late | 308 of 308 | +12.5% | +10.2% | +15.2% | +1.3% | +310% | +359% | 68% |
+| 1 hour late | 295 of 308 (13 no price) | +12.0% | +9.8% | +13.5% | +1.6% | +221% | +329% | 66% |
+| 1 day late | 298 of 308 (10 not yet) | +8.7% | +6.5% | +15.2% | +0.9% | +202% | +345% | 63% |
+
+Totals are far above medians because a few copied buys multiplied many times; the median is the typical copy. About 60 counted buys per row were still partly held and are valued at the latest price. The run made 565 requests in 256 s: wallet trades 249, token OHLCV minute 204 and hour 74, pool OHLCV minute 15 and hour 2, SOL market chart range 21.
+
+Limits: today's list (survivorship: the wallets are on it because they took profit, which a real-time copier could not know); a sample of 40 pairs leaning toward quieter ones; trades after 180 days not read; hourly candles hide moves within the hour in the 1-day case (minute candles within the minute); fees, slippage and price impact ignored beyond the 2% variant. It describes the past, is not a forecast and is not advice.
+
+### Verifying records
+
+The exact rule, so anyone can recompute a fingerprint (the family's public Verify page at https://long-tail-ledger-production.up.railway.app/#/verify does it in the browser):
+
+1. **What is hashed**: the leaderboard object exactly as `GET /api/leaderboard` served it, from the first update that finished on that UTC date (`listDate` = the date of its `generatedAt`).
+2. **Canonical JSON**: parse it, then write it back with every object's keys sorted (JavaScript's default string sort, i.e. by UTF-16 code units), arrays in their order, no whitespace at all, and strings, numbers, `true`, `false` and `null` written as `JSON.stringify` writes them. Fields whose value is `undefined` are dropped (they never appear in served JSON anyway). This is `canonicalJson` in `src/fingerprint.ts`; `canon` in `web/app.js` is the same function.
+3. **Hash**: SHA-256 of that text encoded as UTF-8, written as 64 lowercase hex characters.
+4. **On Solana**: the memo `repeat-winners:v1:<YYYY-MM-DD>:<sha256>`, sent with the SPL Memo program v2 (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) by the recording wallet shown on the How it works page.
+
+**Getting the hashed text later**: each fingerprinted list is kept, as that exact canonical text, in `<data dir>/leaderboards/<YYYY-MM-DD>.json` and served at `GET /api/leaderboard?date=YYYY-MM-DD`. Its bytes are the hashed text, so no re-serialising is needed:
+
+```bash
+curl -s "https://repeat-winners-production.up.railway.app/api/leaderboard?date=2026-12-03" | sha256sum
+```
+
+must print the date's fingerprint (also listed by `GET /api/fingerprints`, with `listUrl` for each kept list). Applying step 2 to the parsed body gives the same text again, so a verifier that always canonicalises gets the same hash. `/api/fingerprints`, `/api/leaderboard?date=` and `/api/copy-check` allow cross-origin reads (`access-control-allow-origin: *`). Lists fingerprinted before this archive existed are kept from the first check where the stored list still has the recorded hash. `LEADERBOARD_ARCHIVE_DAYS` limits how many days are kept (unset: all).
+
+A match shows the list existed, unchanged, at that block's time. It does not show the list is right.
 
 ### Track-record test
 
@@ -105,6 +150,8 @@ Corrections: open an issue on this repository. They are reviewed on request, in 
 - `/onchain/wallets/{wallet}/pnl`, `/onchain/wallets/{wallet}/balances`
 - `/onchain/networks/solana/wallets/{wallet}/trades`
 - `/onchain/networks/solana/tokens/{token}/ohlcv/day` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` (price charts)
+- `/onchain/networks/solana/tokens/{token}/ohlcv/minute|hour` and `/onchain/networks/solana/pools/{pool}/ohlcv/minute|hour` (If you'd copied them: prices at the delayed times, latest price)
+- `/coins/solana/market_chart/range` (hourly SOL price, for the "holding SOL" comparison)
 
 ## Run it
 
@@ -116,16 +163,19 @@ COINGECKO_PRO_API_KEY=... npm start     # server on PORT (default 3000); first u
 npm run pipeline                         # one update from the command line (-- --small for a quick check)
 npx tsx scripts/hand-check.ts            # rewrite data/hand-check.md from the latest result
 npx tsx scripts/track-record.ts ../long-tail-ledger 300
+npx tsx scripts/copy-check.ts            # "If you'd copied them" on the stored list (the server also runs it after each update)
 npm test && npm run typecheck
 node scripts/screenshots.cjs http://localhost:3000 <wallet>          # every page, both themes, 1200px and 390px
 node scripts/screenshots-detail.cjs http://localhost:3000 <wallet>   # price charts and the fingerprint section
 ```
 
-Settings: `PORT`, `COINGECKO_PRO_API_KEY`, `REPEAT_WINNERS_DATA_DIR` (default `./data`; use a persistent volume such as `/data`). Results and caches stay in that directory and are never committed; anything older than 24 hours is refreshed or discarded. The fingerprint records (`fingerprints.json`, hashes and signatures only) stay there too and are kept.
+Settings: `PORT`, `COINGECKO_PRO_API_KEY`, `REPEAT_WINNERS_DATA_DIR` (default `./data`; use a persistent volume such as `/data`). Results and caches stay in that directory and are never committed; anything older than 24 hours is refreshed or discarded. The fingerprint records (`fingerprints.json`, hashes and signatures only) stay there too and are kept, and so are the hashed daily lists in `leaderboards/` (see Verifying records; `LEADERBOARD_ARCHIVE_DAYS` limits them). The copy check keeps only its aggregates (`copy-check.json`); its responses are deleted when it ends. `data/copy-check.json` in the repository is a committed snapshot of those aggregates (no prices or trades), served until the server has run its own.
+
+More settings: `LEADERBOARD_ARCHIVE_DAYS` (days of hashed lists to keep; unset keeps all), `REPEAT_WINNERS_DISABLE_COPY_CHECK=1` (skip the copy check after updates).
 
 Fingerprint recording: `RECORDING_WALLET_SECRET` (the recording wallet's secret key as a JSON array of 64 numbers, the Solana CLI keypair format; set it as a secret in the host, never in a file in the repository), `SOLANA_CLUSTER` (default `mainnet-beta`), `SOLANA_RPC_URL` (default the cluster's public RPC). Each record costs one Solana transaction fee, so the wallet needs a little SOL.
 
-`engine/` is the shared data engine copied from AVOID Sentinel (`engine/VERSION`), with one addition: `poolOhlcv` in `engine/src/coingecko.ts` (a pool's daily OHLCV, for the price-chart fallback). The Solana recording code follows Sentinel's `sentinel/src/record.ts`.
+`engine/` is the shared data engine copied from AVOID Sentinel (`engine/VERSION`), with two additions in `engine/src/coingecko.ts`: `poolOhlcv` (a pool's OHLCV, for the price-chart fallback) and `coinMarketChartRange` (`/coins/{id}/market_chart/range`, hourly SOL prices for the copy check). The Solana recording code follows Sentinel's `sentinel/src/record.ts`.
 
 ## Attribution and licence
 

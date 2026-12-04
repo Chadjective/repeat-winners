@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 const base = process.argv[2] || "http://localhost:3000";
 const wallet = process.argv[3];
 const mint = process.argv[4];
-const pages = [["home", "#/"], ["board", "#/leaderboard"], ["held", "#/held"], ["about", "#/about"]];
+const pages = [["home", "#/"], ["board", "#/leaderboard"], ["held", "#/held"], ["about", "#/about"], ["copy", "#/copy"]];
 if (mint) pages.push(["check", `#/?mint=${mint}`]);
 if (wallet) pages.push(["wallet", `#/wallet/${wallet}`]);
 (async () => {

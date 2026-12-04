@@ -558,7 +558,9 @@ async function sha256hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-const NODE_CHECK = `curl -s https://repeat-winners-production.up.railway.app/api/leaderboard | node -e 'const c=(v)=>Array.isArray(v)?"["+v.map(c).join(",")+"]":v&&typeof v=="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+c(v[k])).join(",")+"}":JSON.stringify(v);let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(require("crypto").createHash("sha256").update(c(JSON.parse(t))).digest("hex")))'`;
+const SITE = "https://repeat-winners-production.up.railway.app";
+const SHA_CHECK = (date) => `curl -s "${SITE}/api/leaderboard?date=${date}" | sha256sum`;
+const NODE_CHECK = `curl -s ${SITE}/api/leaderboard | node -e 'const c=(v)=>Array.isArray(v)?"["+v.map(c).join(",")+"]":v&&typeof v=="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+c(v[k])).join(",")+"}":JSON.stringify(v);let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(require("crypto").createHash("sha256").update(c(JSON.parse(t))).digest("hex")))'`;
 function fpStatus(r) {
   if (r.signature) return `<span class="av-tag ok">recorded</span> ${ext(r.explorerUrl, "view on Solana Explorer")}`;
   if (r.sending) return `<span class="av-tag neutral">sending</span>`;
@@ -571,20 +573,28 @@ async function renderFingerprints(out) {
       <p>Once a day, after the update, the leaderboard exactly as <code>/api/leaderboard</code> serves it is written as fixed text (keys in alphabetical order, no spaces) and hashed with SHA-256. ${d.recording ? `The hash is written on Solana (${esc(d.cluster)}) with the Memo program, as <code>${esc(d.memoPrefix)}:&lt;date&gt;:&lt;hash&gt;</code>, by the wallet <span class="addr">${esc(d.recordingWallet)}</span>.` : `On a server with a recording wallet the hash is written on Solana with the Memo program, as <code>${esc(d.memoPrefix)}:&lt;date&gt;:&lt;hash&gt;</code>. This server has no recording wallet, so its fingerprints are computed and shown but not written on Solana.`} One fingerprint per date: the first list of the day.</p>
       <p>A match shows the list existed, unchanged, when that block was made. It does not show the list is right.</p>
       <h3>How to check one</h3>
-      <ol><li>Save the list on the day: <code>/api/leaderboard</code>. Lists are kept for 24 hours only (CoinGecko's limit on stored data), so an older list can be checked only by someone who saved it.</li>
-      <li>Hash it: press the button below for today's list, or run this in a terminal with Node:<pre class="code">${esc(NODE_CHECK)}</pre></li>
-      <li>Open the transaction from the table and compare the memo's hash with yours. They must be identical.</li></ol>
-      <p><button class="av-btn" type="button" id="fp-check">Check today's list in this browser</button> <span id="fp-result" class="faint" role="status"></span></p></div>`;
+      <ol><li>Fetch the exact text that was hashed: <code>/api/leaderboard?date=YYYY-MM-DD</code> (one per fingerprinted date, linked in the table). Its SHA-256, byte for byte, is the fingerprint:<pre class="code">${esc(SHA_CHECK(d.records[0]?.date ?? "YYYY-MM-DD"))}</pre></li>
+      <li>Or hash the live list yourself: <code>/api/leaderboard</code> written with keys in alphabetical order and no spaces. In a terminal with Node:<pre class="code">${esc(NODE_CHECK)}</pre></li>
+      <li>Open the transaction from the table and compare the memo's hash with yours. They must be identical. The family's ${ext("https://long-tail-ledger-production.up.railway.app/#/verify", "Verify page")} does this in the browser.</li></ol>
+      <p><button class="av-btn" type="button" id="fp-check">Check the latest list in this browser</button> <span id="fp-result" class="faint" role="status"></span></p></div>`;
     if (!d.records.length) h += `<p class="faint">No fingerprint yet: the first one is made after the first update.</p>`;
-    else h += `<div class="av-table-wrap"><table class="av-table fp-table"><thead><tr><th>Date (UTC)</th><th>SHA-256 of the list</th><th>On Solana</th></tr></thead><tbody>${d.records.map((r) => `<tr><td>${esc(r.date)}</td><td class="addr">${esc(r.sha256)}</td><td>${fpStatus(r)}</td></tr>`).join("")}</tbody></table></div>`;
+    else h += `<div class="av-table-wrap"><table class="av-table fp-table"><thead><tr><th>Date (UTC)</th><th>SHA-256 of the list</th><th>On Solana</th></tr></thead><tbody>${d.records.map((r) => `<tr><td>${esc(r.date)}${r.listUrl ? `<br><a href="${esc(r.listUrl)}" target="_blank" rel="noopener">hashed list</a>` : ""}</td><td class="addr">${esc(r.sha256)}</td><td>${fpStatus(r)}</td></tr>`).join("")}</tbody></table></div>`;
     out.innerHTML = h;
     $("#fp-check", out)?.addEventListener("click", async () => {
       const res = $("#fp-result", out);
       res.textContent = "Hashing…";
       try {
-        const list = await fetch("/api/leaderboard").then((r) => r.json());
-        const hash = await sha256hex(canon(list));
-        const date = list.generatedAt ? new Date(list.generatedAt).toISOString().slice(0, 10) : null;
+        // The kept text of the latest fingerprint when there is one (hashed byte for byte), else the live list made canonical here.
+        const kept = d.records.find((r) => r.listUrl);
+        let hash, date;
+        if (kept) {
+          hash = await sha256hex(await fetch(kept.listUrl).then((r) => r.text()));
+          date = kept.date;
+        } else {
+          const list = await fetch("/api/leaderboard").then((r) => r.json());
+          hash = await sha256hex(canon(list));
+          date = list.generatedAt ? new Date(list.generatedAt).toISOString().slice(0, 10) : null;
+        }
         const rec = d.records.find((r) => r.date === date);
         if (!rec) res.textContent = `SHA-256 ${hash}. No fingerprint for ${date ?? "this list"} yet.`;
         else if (rec.sha256 === hash) res.textContent = `SHA-256 ${hash}: matches the fingerprint of ${date}.`;
@@ -641,6 +651,8 @@ async function renderAbout() {
       <li><b>Partial trade history.</b> Tokens with too many trades to read in full are skipped for labels, never guessed.</li>
       <li><b>Identity.</b> Nothing here says who owns a wallet; one person can use many wallets and one wallet can serve many people.</li>
       <li>Not financial advice. Nothing here says to buy or sell anything.</li></ul>
+      <h2>If you'd copied them</h2>
+      <p>What following these wallets a few minutes, an hour or a day late would have made, against their own result and holding SOL: <a href="#/copy">If you copied them</a>.</p>
       <h2>Ask for a correction</h2>
       <p>If you think a wallet is shown wrongly (it is infrastructure, a label or marker misreads its trades, or a figure is off), open an issue at <a href="https://github.com/Chadjective/repeat-winners/issues" target="_blank" rel="noopener">github.com/Chadjective/repeat-winners</a>. Corrections are reviewed on request, in line with AVOID.NET's right-of-reply practice.</p>
       <h2>This update</h2>
@@ -655,11 +667,48 @@ async function renderAbout() {
   } catch (err) { fail(out, err); }
 }
 
+// ---------- if you'd copied them ----------
+const sPct = (x) => {
+  if (x === null || x === undefined || !Number.isFinite(x)) return "—";
+  const v = x * 100;
+  const r = Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+  return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + "%";
+};
+const MISS = { no_price: "no price at the delayed time", not_yet: "delayed time still in the future", no_trade_price: "the wallet's own trade had no USD value", no_latest_price: "no latest price for a position still held" };
+function copyStat(cap, s, note) {
+  return `<div class="av-stat"><div class="cap">${esc(cap)}</div><div class="num">${sPct(s.medianReturn)}</div><div class="faint">median per buy · total ${sPct(s.totalReturn)}${note ? ` · ${note}` : ""}</div></div>`;
+}
+async function renderCopy() {
+  const out = $("#copy-out");
+  try {
+    const r = await fetch("/api/copy-check");
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { out.innerHTML = `<div class="av-callout"><p class="muted">${esc(d.error || "No result yet.")}</p></div>` + CG; return; }
+    let h = `<div class="av-callout info copy-answer"><div class="av-label">The answer</div><p class="copy-sentence">${esc(d.sentence)}</p>
+      <p class="faint">$${int(d.params.stakeUsd)} per copied buy. Median and total return per copied buy; "their own" is the same $${int(d.params.stakeUsd)}-per-buy rule at the prices the wallets actually got. Fees and slippage ignored except in the 2% row. Not a forecast, not advice.</p></div>`;
+    if (!d.current) h += `<p class="faint">This result is for the list of ${day(d.listGeneratedAt)}; the check for the latest list ${d.running ? "is running now" : "runs after each update"}.</p>`;
+    for (const row of d.rows) {
+      const ex = Object.entries(row.excluded || {}).filter(([, v]) => v).map(([k, v]) => `${int(v)} ${esc(MISS[k] ?? k)}`).join("; ");
+      h += `<div class="av-card copy-card"><div class="section-head"><h2>${esc(row.label[0].toUpperCase() + row.label.slice(1))}</h2><span class="faint">${int(row.counted)} of ${int(row.copiedBuys)} copied buys counted · ${int(row.wallets)} wallets · ${int(row.tokens)} tokens</span></div>
+        <div class="av-stats">${copyStat("Copying", row.copy, `${pctOf(row.copy.shareMadeMoney)} made money`)}${copyStat("Copying, 2% cost", row.copyWithCost, `${pctOf(row.copyWithCost.shareMadeMoney)} made money`)}${copyStat("Their own", row.own, `${pctOf(row.own.shareMadeMoney)} made money`)}${copyStat("Holding SOL", row.sol, `${pctOf(row.sol.shareMadeMoney)} made money`)}</div>
+        <p class="faint">${ex ? `Left out: ${ex}. ` : "Nothing left out. "}${row.stillOpen ? `${int(row.stillOpen)} counted buys were still partly held at the end and are valued at the token's latest price.` : "No counted buy was still held at the end."}</p></div>`;
+    }
+    const sk = Object.entries(d.sample.skipped || {}).map(([k, v]) => `${int(v)} ${esc(k)}`).join("; ");
+    h += `<div class="prose"><h2>Method</h2><ul>${d.method.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
+      <h2>Limits</h2><ul>${d.limits.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
+      <h2>This run</h2><p>${int(d.sample.pairsUsed)} wallet-token pairs counted (${int(d.sample.wallets)} wallets, ${int(d.sample.tokens)} tokens) out of ${int(d.sample.eligiblePairs)} eligible; ${int(d.sample.tried)} drawn${sk ? `, of which skipped: ${sk}` : ""}. Run ${when(d.asOf)} on the list of ${day(d.listGeneratedAt)}: ${int(d.calls)} CoinGecko requests in ${int(d.durationSec)} s. Only these aggregates are kept; no prices or trades are stored.</p></div>`;
+    h += `<div class="av-table-wrap"><table class="av-table"><thead><tr><th>CoinGecko endpoint</th><th class="num">Requests</th></tr></thead><tbody>${Object.entries(d.callsByEndpoint).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td class="addr">${esc(k)}</td><td class="num">${int(v)}</td></tr>`).join("")}</tbody></table></div>`;
+    h += `<details class="receipts"><summary>Receipt: the ${int(d.responses.count)} distinct CoinGecko responses behind these figures</summary><ol><li>SHA-256 over the sorted SHA-256 of every response used: <span class="addr">${esc(d.responses.digest)}</span>. The responses themselves are deleted when the run ends (CoinGecko's 24-hour limit on stored data).</li></ol></details>`;
+    h += `<p class="faint">JSON: <code>GET /api/copy-check</code>. <a href="#/about">How the list is built</a>.</p>` + CG;
+    out.innerHTML = h;
+  } catch (err) { fail(out, err); }
+}
+
 // ---------- router ----------
 function route() {
   const [path, query] = location.hash.replace(/^#/, "").split("?");
   const m = (path || "/").match(/^\/wallet\/([^/]+)$/);
-  const view = m ? "wallet" : { "/leaderboard": "board", "/held": "held", "/about": "about" }[path] ?? "check";
+  const view = m ? "wallet" : { "/leaderboard": "board", "/held": "held", "/about": "about", "/copy": "copy" }[path] ?? "check";
   document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
   document.querySelectorAll(".av-nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view || (view === "wallet" && a.dataset.route === "board")));
   if (view === "check") {
@@ -672,6 +721,7 @@ function route() {
   if (view === "wallet") renderWallet(decodeURIComponent(m[1]));
   if (view === "held") renderHeld();
   if (view === "about") renderAbout();
+  if (view === "copy") renderCopy();
 }
 window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 route();

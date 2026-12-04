@@ -22,12 +22,16 @@ import { isExpired, needsRun, readResults, resultsFile, runPipeline, type Result
 import { examplesView, heldNowView, leaderboardView, methodView, walletView } from "./views.js";
 import { tokenCheck, type TokenCheck } from "./tokenCheck.js";
 import { chartableTokens, walletChart, type WalletChart } from "./chart.js";
-import { FingerprintStore, MEMO_PREFIX, dailyFingerprint, keypairFromSecret, listDate, listFingerprint, solanaChain, type MemoChain } from "./fingerprint.js";
+import { FingerprintStore, LeaderboardArchive, MEMO_PREFIX, dailyFingerprint, keypairFromSecret, listDate, listFingerprint, solanaChain, type MemoChain } from "./fingerprint.js";
+import { copyCheckFile, readCopyCheck, runCopyCheck, type CopyCheckResult } from "./copyRun.js";
+import { resultSentence } from "./copyCheck.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 const CELEBRITY_FILE = fileURLToPath(new URL("../data/celebrity-coins.json", import.meta.url));
 const TRACK_FILE = fileURLToPath(new URL("../data/track-record.json", import.meta.url));
+/** The committed snapshot of the copy check, used until this server has run its own. */
+const COPY_SNAPSHOT = fileURLToPath(new URL("../data/copy-check.json", import.meta.url));
 const s = settings();
 const trackRecord = existsSync(TRACK_FILE) ? JSON.parse(readFileSync(TRACK_FILE, "utf8")) : null;
 
@@ -43,6 +47,7 @@ const live = s.apiKey ? new CoinGecko({ apiKey: s.apiKey, baseUrl: s.baseUrl, ca
 
 // Daily list fingerprint, recorded on Solana when a recording wallet is set.
 const fpStore = FingerprintStore.inDataDir(s.dataDir);
+const archive = LeaderboardArchive.inDataDir(s.dataDir, s.leaderboardArchiveDays);
 let chain: MemoChain | null = null;
 let recordingWallet: string | null = null;
 if (s.recordingSecret) {
@@ -60,12 +65,33 @@ async function fingerprintStep() {
   if (!results || fingerprinting) return;
   fingerprinting = true;
   try {
-    const r = await dailyFingerprint({ store: fpStore, view: leaderboardView(results), generatedAt: results.generatedAt, chain });
+    const r = await dailyFingerprint({ store: fpStore, view: leaderboardView(results), generatedAt: results.generatedAt, chain, archive });
     if (r.action !== "already_recorded") console.log(`fingerprint ${r.record.date} ${r.record.sha256.slice(0, 16)}…: ${r.action}${r.record.signature ? ` ${r.record.explorerUrl}` : ""}${r.error ? ` (${r.error})` : ""}`);
   } catch (e) {
     console.error("fingerprint step failed (will retry at the next check):", e instanceof Error ? e.message.slice(0, 200) : e);
   } finally {
     fingerprinting = false;
+  }
+}
+
+// "If you'd copied them": run after each update, on that update's list (aggregates only are kept).
+let copyCheck: CopyCheckResult | null = readCopyCheck(copyCheckFile(s.dataDir), COPY_SNAPSHOT);
+let copyRunning = false;
+const copyAttempts = new Map<string, number>();
+async function copyStep() {
+  if (!results || !s.apiKey || copyRunning || process.env.REPEAT_WINNERS_DISABLE_COPY_CHECK === "1") return;
+  if (copyCheck && copyCheck.listGeneratedAt === results.generatedAt) return;
+  // One attempt per list every six hours, so a failing source is not hammered.
+  const last = copyAttempts.get(results.generatedAt);
+  if (last && Date.now() - last < 6 * 3600_000) return;
+  copyAttempts.set(results.generatedAt, Date.now());
+  copyRunning = true;
+  try {
+    copyCheck = await runCopyCheck({ results, dataDir: s.dataDir, apiKey: s.apiKey, baseUrl: s.baseUrl, log: (m) => console.log(`[copy-check] ${m}`) });
+  } catch (e) {
+    console.error("copy check failed (will retry later):", e instanceof Error ? e.message.slice(0, 200) : e);
+  } finally {
+    copyRunning = false;
   }
 }
 
@@ -95,7 +121,7 @@ async function scheduledRun() {
   discardExpired();
   try { sweepLiveCache(); } catch (e) { console.error("cache sweep failed:", e); }
   if (running) return;
-  if (!needsRun(results)) { await fingerprintStep(); return; }
+  if (!needsRun(results)) { await fingerprintStep(); await copyStep(); return; }
   if (!s.apiKey) { lastError = "COINGECKO_PRO_API_KEY is not set"; console.error(lastError); return; }
   running = true;
   lastError = null;
@@ -110,6 +136,7 @@ async function scheduledRun() {
     checks.clear();
     charts.clear();
     await fingerprintStep();
+    void copyStep();
     console.log(`pipeline finished in ${Math.round((Date.now() - started) / 1000)}s this session: ${r.run.calls} CoinGecko calls, ${r.run.durationSec}s total; ${r.wallets.length} repeat winners`);
   } catch (err) {
     lastError = err instanceof Error ? err.message.slice(0, 200) : String(err);
@@ -188,7 +215,9 @@ function fingerprintsView() {
     recordingWallet,
     memoProgram: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
     current,
+    archivedDates: archive.dates().slice(0, 400),
     records: fpStore.list().slice(0, 60).map((r) => ({
+      listUrl: archive.has(r.date) ? `/api/leaderboard?date=${r.date}` : null,
       date: r.date, sha256: r.sha256, memo: r.memo, listGeneratedAt: r.listGeneratedAt, computedAt: r.computedAt,
       signature: r.signature, cluster: r.cluster, explorerUrl: r.explorerUrl, recordedAt: r.recordedAt,
       sending: !r.signature && !!r.pending, note: r.note,
@@ -197,6 +226,14 @@ function fingerprintsView() {
 }
 
 const CACHE = { "cache-control": "public, max-age=300" };
+/** Read by the family's public Verify page in other origins. */
+const CORS = { "access-control-allow-origin": "*" };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function copyCheckView() {
+  if (!copyCheck) return null;
+  return { ...copyCheck, sentence: resultSentence(copyCheck.rows), current: !!results && copyCheck.listGeneratedAt === results.generatedAt, running: copyRunning };
+}
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://local");
@@ -209,7 +246,20 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     discardExpired();
     if (p === "/api/health") return send(res, 200, { ok: true, ...status() }, { "cache-control": "no-cache" });
     if (p === "/api/status") return send(res, 200, status(), { "cache-control": "no-cache" });
-    if (p === "/api/fingerprints") return send(res, 200, fingerprintsView(), { "cache-control": "public, max-age=60" });
+    if (p === "/api/fingerprints") return send(res, 200, fingerprintsView(), { "cache-control": "public, max-age=60", ...CORS });
+    // The exact text hashed for a date's fingerprint: sha256(body) is that date's hash.
+    if (p === "/api/leaderboard" && url.searchParams.has("date")) {
+      const date = url.searchParams.get("date") ?? "";
+      if (!DATE_RE.test(date)) return send(res, 400, { error: "Give a date as YYYY-MM-DD." }, CORS);
+      const text = archive.read(date);
+      if (text === null) return send(res, 404, { error: "No hashed list is kept for that date." }, CORS);
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=86400, immutable", "x-content-type-options": "nosniff", ...CORS });
+      return res.end(text);
+    }
+    if (p === "/api/copy-check") {
+      const v = copyCheckView();
+      return v ? send(res, 200, v, { ...CACHE, ...CORS }) : send(res, 404, { error: copyRunning ? "The copy check is running; try again in a few minutes." : "The copy check has not run yet." });
+    }
     if (p === "/api/track-record") return trackRecord ? send(res, 200, trackRecord, CACHE) : send(res, 404, { error: "No track-record result yet." });
     // Not an error: the page shows a "first update running" state with progress.
     if (!results) return send(res, 200, { firstUpdateRunning: true, status: status() }, { "cache-control": "no-cache" });

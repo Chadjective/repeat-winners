@@ -19,7 +19,7 @@
  * nothing is sent. Recording code follows AVOID Sentinel's record.ts.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 
@@ -123,6 +123,50 @@ export class FingerprintStore {
   }
 }
 
+// ---------------- the hashed lists ----------------
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Each day's fingerprinted leaderboard, kept as the exact text that was hashed
+ * (canonical JSON, UTF-8), so anyone can fetch it later and recompute the SHA-256:
+ * sha256(file bytes) equals the fingerprint of that date.
+ */
+export class LeaderboardArchive {
+  constructor(readonly dir: string, readonly maxDays: number | null = null) {}
+  static inDataDir(dataDir: string, maxDays: number | null = null) {
+    return new LeaderboardArchive(join(dataDir, "leaderboards"), maxDays);
+  }
+  private file(date: string) {
+    if (!DATE.test(date)) throw new Error("bad date");
+    return join(this.dir, `${date}.json`);
+  }
+  has(date: string): boolean {
+    return DATE.test(date) && existsSync(this.file(date));
+  }
+  /** The exact text hashed for `date`, or null. */
+  read(date: string): string | null {
+    if (!this.has(date)) return null;
+    return readFileSync(this.file(date), "utf8");
+  }
+  write(date: string, text: string): void {
+    mkdirSync(this.dir, { recursive: true });
+    const f = this.file(date);
+    writeFileSync(f + ".tmp", text, "utf8");
+    renameSync(f + ".tmp", f);
+  }
+  dates(): string[] {
+    if (!existsSync(this.dir)) return [];
+    return readdirSync(this.dir).map((f) => f.replace(/\.json$/, "")).filter((d) => DATE.test(d)).sort().reverse();
+  }
+  /** With a retention limit set, delete lists older than `maxDays` days. */
+  prune(now: Date = new Date()): void {
+    if (this.maxDays === null) return;
+    const cutoff = new Date(now.getTime() - this.maxDays * 86_400_000).toISOString().slice(0, 10);
+    for (const d of this.dates()) if (d < cutoff) rmSync(this.file(d), { force: true });
+  }
+}
+
 // ---------------- the chain ----------------
 
 /** What the recorder needs from Solana; tests pass a fake. */
@@ -192,13 +236,21 @@ export async function dailyFingerprint(args: {
   view: unknown;
   generatedAt: string;
   chain: MemoChain | null;
+  /** Where the exact hashed text is kept (served by /api/leaderboard?date=). */
+  archive?: LeaderboardArchive;
   now?: () => Date;
 }): Promise<DailyResult> {
   const now = args.now ?? (() => new Date());
   const date = listDate(args.generatedAt);
   let rec = args.store.get(date);
+  const text = canonicalJson(args.view);
+  // Keep the hashed text: when the record is made, or later if this is still the list that was hashed.
+  if (args.archive && !args.archive.has(date) && (!rec || rec.sha256 === sha256Hex(text))) {
+    args.archive.write(date, text);
+    args.archive.prune(now());
+  }
   if (!rec) {
-    const hash = listFingerprint(args.view);
+    const hash = sha256Hex(text);
     rec = {
       date, sha256: hash, memo: memoText(date, hash), listGeneratedAt: args.generatedAt, computedAt: now().toISOString(),
       signature: null, cluster: null, explorerUrl: null, recordedAt: null, pending: null,

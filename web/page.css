@@ -78,8 +78,14 @@ pre.code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all
 .fp-table td.addr { font-size: 12px; }
 #fp-result { overflow-wrap: anywhere; }
 
+/* If you'd copied them */
+.copy-sentence { font: 500 1.1rem/1.5 var(--font-mono); color: var(--c-text); margin: 4px 0 8px; }
+.copy-card .section-head { margin-top: 0; margin-bottom: 12px; }
+.copy-card .av-stat .faint { margin-top: 4px; }
+
 @media (max-width: 560px) {
   .row-side { text-align: left; flex-basis: 100%; }
   .av-row { padding: 10px 8px; }
   .hist-x span:not(:nth-child(5n+1)) { visibility: hidden; }
 }
+#fp-check { white-space: normal; max-width: 100%; text-align: left; }

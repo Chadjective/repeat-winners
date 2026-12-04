@@ -3,15 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  FingerprintStore, base58, canonicalJson, dailyFingerprint, explorerUrl, listDate, listFingerprint, memoText, parseMemo, sha256Hex, type MemoChain,
+  FingerprintStore, LeaderboardArchive, base58, canonicalJson, dailyFingerprint, explorerUrl, listDate, listFingerprint, memoText, parseMemo, sha256Hex, type MemoChain,
 } from "../src/fingerprint.js";
 
 const dirs: string[] = [];
-const store = () => {
+const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), "rw-fp-"));
   dirs.push(d);
-  return FingerprintStore.inDataDir(d);
+  return d;
 };
+const store = () => FingerprintStore.inDataDir(tmp());
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 /** A fake chain that counts sends; `land` decides whether a send reaches the chain. */
@@ -154,5 +155,45 @@ describe("once per day", () => {
     expect(r.action).toBe("recorded");
     expect(r.record.sha256).toBe(computed.record.sha256);
     expect(r.record.note).toBeNull();
+  });
+});
+
+describe("the hashed list is kept", () => {
+  it("keeps the exact text hashed, whose SHA-256 is the fingerprint", async () => {
+    const d = tmp();
+    const s = FingerprintStore.inDataDir(d);
+    const a = LeaderboardArchive.inDataDir(d);
+    const r = await dailyFingerprint({ store: s, view, generatedAt: at, chain: null, archive: a });
+    const text = a.read("2026-12-03")!;
+    expect(text).toBe(canonicalJson(view));
+    expect(sha256Hex(text)).toBe(r.record.sha256);
+    // A later list the same day does not replace it.
+    await dailyFingerprint({ store: s, view: { ...view, counts: { tokens: 1 } }, generatedAt: "2026-12-03T23:30:00Z", chain: null, archive: a });
+    expect(a.read("2026-12-03")).toBe(text);
+    expect(a.dates()).toEqual(["2026-12-03"]);
+  });
+
+  it("backfills a list fingerprinted before the archive existed, only when it is still the same list", async () => {
+    const d = tmp();
+    const s = FingerprintStore.inDataDir(d);
+    await dailyFingerprint({ store: s, view, generatedAt: at, chain: null });
+    const a = LeaderboardArchive.inDataDir(d);
+    await dailyFingerprint({ store: s, view: { other: 1 }, generatedAt: at, chain: null, archive: a });
+    expect(a.has("2026-12-03")).toBe(false);
+    await dailyFingerprint({ store: s, view, generatedAt: at, chain: null, archive: a });
+    expect(sha256Hex(a.read("2026-12-03")!)).toBe(s.get("2026-12-03")!.sha256);
+  });
+
+  it("refuses bad dates and prunes only with a retention limit", () => {
+    const d = tmp();
+    const keepAll = LeaderboardArchive.inDataDir(d);
+    keepAll.write("2026-01-01", "{}");
+    keepAll.write("2026-12-03", "{}");
+    expect(keepAll.read("../x")).toBeNull();
+    expect(keepAll.has("2026-1-1")).toBe(false);
+    keepAll.prune(new Date("2026-12-04T00:00:00Z"));
+    expect(keepAll.dates()).toEqual(["2026-12-03", "2026-01-01"]);
+    LeaderboardArchive.inDataDir(d, 30).prune(new Date("2026-12-04T00:00:00Z"));
+    expect(keepAll.dates()).toEqual(["2026-12-03"]);
   });
 });
