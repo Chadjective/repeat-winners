@@ -13,6 +13,10 @@ Part of the [AVOID.NET](https://avoid.net) family with [Sentinel](https://avoid-
 
 *Left: a wallet's full record, losses included, and the rule behind each marker. Right: if you'd copied them: the same trades 5 minutes, 1 hour and 1 day late.*
 
+## Built for this hackathon
+
+A new project, entered in the **Trading** track only. All of the code in this repository was written for CoinGecko's Long Tail hackathon, starting on 3 December 2026 (see the commit history). It uses no data from [AVOID.NET](https://avoid.net), an existing crypto risk index; it only shares its name and its colour and font settings, copied into the shared style file (`avoid-theme.css`). It shares a small data library (`engine/`, written on 3 December) and the visual style with the other AVOID.NET family entries, each a separate product in a different track: AVOID Sentinel (AI Agents), Long Tail Ledger (Analytics), Wallet Hindsight (Consumer) and Repeat Winners (Trading).
+
 ## Why it matters for the Trading track
 
 Meme-token traders watch "smart money", but most lists of smart wallets are full of pools, routers and bots, show only the wins, and give no way to check a figure. Repeat Winners:
