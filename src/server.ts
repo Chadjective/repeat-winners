@@ -24,6 +24,7 @@ import { tokenCheck, type TokenCheck } from "./tokenCheck.js";
 import { chartableTokens, walletChart, type WalletChart } from "./chart.js";
 import { FingerprintStore, LeaderboardArchive, MEMO_PREFIX, dailyFingerprint, keypairFromSecret, listDate, listFingerprint, solanaChain, type MemoChain } from "./fingerprint.js";
 import { copyCheckFile, readCopyCheck, runCopyCheck, type CopyCheckResult } from "./copyRun.js";
+import { readSincePublished, runSincePublished, sinceFile, type SincePublishedResult } from "./sincePublished.js";
 import { resultSentence } from "./copyCheck.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -95,6 +96,31 @@ async function copyStep() {
   }
 }
 
+// "Since we published it": forward-only test of the lists recorded on Solana, once a day.
+let since: SincePublishedResult | null = readSincePublished(sinceFile(s.dataDir));
+let sinceRunning = false;
+let sinceTriedAt = 0;
+function walletsOf(date: string): string[] | null {
+  const text = archive.read(date);
+  if (!text) return null;
+  try { return ((JSON.parse(text).winners ?? []) as { address: string }[]).map((w) => w.address); } catch { return null; }
+}
+async function sinceStep() {
+  if (!s.apiKey || sinceRunning || process.env.REPEAT_WINNERS_DISABLE_SINCE === "1") return;
+  if (since && Date.now() - Date.parse(since.asOf) < 20 * 3600_000) return;
+  if (Date.now() - sinceTriedAt < 6 * 3600_000) return;
+  sinceTriedAt = Date.now();
+  sinceRunning = true;
+  try {
+    since = await runSincePublished({ dataDir: s.dataDir, apiKey: s.apiKey, baseUrl: s.baseUrl, records: fpStore.list(), walletsOf, log: (m) => console.log(`[since-published] ${m}`) });
+    console.log(`[since-published] ${since.headline.picks} picks, ${since.calls} requests`);
+  } catch (e) {
+    console.error("since-published check failed (will retry later):", e instanceof Error ? e.message.slice(0, 200) : e);
+  } finally {
+    sinceRunning = false;
+  }
+}
+
 /** Delete cached live responses older than 24 hours (CoinGecko's storage limit). */
 function sweepLiveCache() {
   if (!existsSync(LIVE_CACHE)) return;
@@ -121,7 +147,7 @@ async function scheduledRun() {
   discardExpired();
   try { sweepLiveCache(); } catch (e) { console.error("cache sweep failed:", e); }
   if (running) return;
-  if (!needsRun(results)) { await fingerprintStep(); await copyStep(); return; }
+  if (!needsRun(results)) { await fingerprintStep(); await copyStep(); await sinceStep(); return; }
   if (!s.apiKey) { lastError = "COINGECKO_PRO_API_KEY is not set"; console.error(lastError); return; }
   running = true;
   lastError = null;
@@ -136,7 +162,7 @@ async function scheduledRun() {
     checks.clear();
     charts.clear();
     await fingerprintStep();
-    void copyStep();
+    void copyStep().then(() => sinceStep());
     console.log(`pipeline finished in ${Math.round((Date.now() - started) / 1000)}s this session: ${r.run.calls} CoinGecko calls, ${r.run.durationSec}s total; ${r.wallets.length} repeat winners`);
   } catch (err) {
     lastError = err instanceof Error ? err.message.slice(0, 200) : String(err);
@@ -260,6 +286,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const v = copyCheckView();
       return v ? send(res, 200, v, { ...CACHE, ...CORS }) : send(res, 404, { error: copyRunning ? "The copy check is running; try again in a few minutes." : "The copy check has not run yet." });
     }
+    if (p === "/api/since-published") return since ? send(res, 200, since, { ...CACHE, ...CORS }) : send(res, 404, { error: sinceRunning ? "The first check is running; try again in a few minutes." : "Not run yet: it runs once a day after the list is recorded on Solana." }, CORS);
     if (p === "/api/track-record") return trackRecord ? send(res, 200, trackRecord, CACHE) : send(res, 404, { error: "No track-record result yet." });
     // Not an error: the page shows a "first update running" state with progress.
     if (!results) return send(res, 200, { firstUpdateRunning: true, status: status() }, { "cache-control": "no-cache" });

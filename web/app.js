@@ -704,11 +704,52 @@ async function renderCopy() {
   } catch (err) { fail(out, err); }
 }
 
+// ---------- since we published it ----------
+const GT = (m) => `https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(m)}`;
+const signed = (x) => (x === null || x === undefined ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x * 100).toFixed(Math.abs(x) < 0.1 ? 1 : 0) + "%");
+async function renderSince() {
+  const out = $("#since-out");
+  try {
+    const r = await fetch("/api/since-published");
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { out.innerHTML = `<div class="av-callout"><p class="muted">${esc(d.error || "No result yet.")}</p></div>` + CG; return; }
+    const H = d.headline;
+    const verdict = H.picks === 0 ? "No pick is old enough to judge yet."
+      : `Across ${int(H.picks)} picks by ${int(H.wallets)} wallets, the median token is ${signed(H.medianChange)} since the wallet bought it; holding SOL over the same spans, ${signed(H.medianSol)}. ${int(H.beatSol)} of ${int(H.withSol)} beat SOL.`;
+    let h = `<div class="av-callout info copy-answer"><div class="av-label">So far</div><p class="copy-sentence">${esc(verdict)}</p>
+      <p class="faint">Picks at least ${int(d.params.minAgeHours)} hours old, marked at today's price. Measured from ${esc(day(d.lists[0]?.publishedAt))}; it grows by one list a day, and small samples swing. Not a forecast, not advice.</p></div>`;
+    if (H.picks) h += `<div class="av-stats">
+      <div class="av-stat"><div class="num">${signed(H.medianChange)}</div><div class="cap">median pick</div></div>
+      <div class="av-stat"><div class="num">${signed(H.meanChange)}</div><div class="cap">average pick (equal stakes)</div></div>
+      <div class="av-stat"><div class="num">${signed(H.medianSol)}</div><div class="cap">SOL over the same spans</div></div>
+      <div class="av-stat"><div class="num">${int(H.up)} / ${int(H.picks)}</div><div class="cap">picks up · ${int(H.doubled)} doubled · ${int(H.halved)} halved</div></div>
+    </div>`;
+    h += `<div class="prose"><h2>Lists on Solana</h2></div><div class="av-table-wrap"><table class="av-table"><thead><tr><th>List</th><th>Recorded on Solana</th><th class="num">Wallets first named</th><th class="num">Picks</th><th class="num">Median</th><th class="num">SOL</th></tr></thead><tbody>`;
+    for (const l of d.lists) {
+      const b = d.byList.find((x) => x.date === l.date) ?? {};
+      h += `<tr><td>${esc(l.date)} · <a href="/api/leaderboard?date=${esc(l.date)}">list</a></td><td>${l.signature ? ext(`https://explorer.solana.com/tx/${l.signature}`, esc(when(l.publishedAt))) : esc(when(l.publishedAt))}</td><td class="num">${int(l.wallets)}</td><td class="num">${int(b.picks)}</td><td class="num">${signed(b.medianChange)}</td><td class="num">${signed(b.medianSol)}</td></tr>`;
+    }
+    h += `</tbody></table></div>`;
+    if ((d.byWallet ?? []).length) {
+      h += `<div class="prose"><h2>By wallet</h2><p class="faint">A few busy wallets can make most of the picks.</p></div><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Wallet</th><th class="num">Picks</th><th class="num">Median</th><th class="num">Beat SOL</th></tr></thead><tbody>`;
+      for (const w of d.byWallet) h += `<tr><td class="addr"><a href="#/wallet/${esc(w.wallet)}">${esc(short(w.wallet))}</a></td><td class="num">${int(w.picks)}</td><td class="num">${signed(w.medianChange)}</td><td class="num">${int(w.beatSol)} of ${int(w.withSol)}</td></tr>`;
+      h += `</tbody></table></div>`;
+    }
+    h += `<details class="receipts"><summary>Every pick (${int(d.picks.length)}, newest first)</summary><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Bought</th><th>Wallet</th><th>Token</th><th class="num">Since</th><th class="num">SOL</th><th>Wallet sold since?</th></tr></thead><tbody>`;
+    for (const p of d.picks) h += `<tr${p.ageHours < d.params.minAgeHours ? ` class="faint"` : ""}><td>${esc(when(p.boughtAt))}${p.ageHours < d.params.minAgeHours ? " · too new" : ""}</td><td class="addr">${esc(short(p.wallet))}</td><td class="addr">${ext(GT(p.token), esc(short(p.token)))}</td><td class="num">${signed(p.change)}</td><td class="num">${signed(p.solChange)}</td><td>${p.walletSoldSince ? "yes" : "no"}</td></tr>`;
+    h += `</tbody></table></div></details>`;
+    h += `<div class="prose"><h2>Method</h2><ul>${d.method.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><h2>Limits</h2><ul>${d.limits.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
+      <h2>This run</h2><p>${esc(when(d.asOf))}: ${int(d.walletsRead)} of ${int(d.walletsTracked)} wallets read (${int(d.walletsActive)} traded since publication${d.walletsIncomplete ? `; ${int(d.walletsIncomplete)} too busy to read in full` : ""}), ${int(d.calls)} CoinGecko requests. ${d.noPriceNow ? `${int(d.noPriceNow)} picks had no price today and are left out of the figures. ` : ""}Only percentage changes are kept; no prices or trades are stored.</p></div>`;
+    h += `<p class="faint">JSON: <code>GET /api/since-published</code>. Compare: <a href="#/copy">if you'd copied them</a> (looks back, a follower's delay).</p>` + CG;
+    out.innerHTML = h;
+  } catch (err) { fail(out, err); }
+}
+
 // ---------- router ----------
 function route() {
   const [path, query] = location.hash.replace(/^#/, "").split("?");
   const m = (path || "/").match(/^\/wallet\/([^/]+)$/);
-  const view = m ? "wallet" : { "/leaderboard": "board", "/held": "held", "/about": "about", "/copy": "copy" }[path] ?? "check";
+  const view = m ? "wallet" : { "/leaderboard": "board", "/held": "held", "/about": "about", "/copy": "copy", "/since": "since" }[path] ?? "check";
   document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
   document.querySelectorAll(".av-nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view || (view === "wallet" && a.dataset.route === "board")));
   if (view === "check") {
@@ -722,6 +763,7 @@ function route() {
   if (view === "held") renderHeld();
   if (view === "about") renderAbout();
   if (view === "copy") renderCopy();
+  if (view === "since") renderSince();
 }
 window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 route();

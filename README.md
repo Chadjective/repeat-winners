@@ -34,6 +34,7 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 - `#/wallet/<address>`: one wallet: labels with counts and skips, markers with rule and facts, per-token entry and exit, a daily price chart for up to 4 of its largest calls with its first buy and last sell marked, wins, losses, holdings.
 - `#/held`: tokens held by the most repeat winners.
 - `#/copy`: **If you copied them**: what following these wallets 5 minutes, an hour or a day late would have made, against their own result and holding SOL.
+- `#/since`: **Since we published it**: a forward-only test. From the moment each wallet's first list was confirmed on Solana, every token it went on to buy, against its price in that buy and against holding SOL over the same time.
 - `#/about`: method, rules, track record, limits, request counts, the daily list fingerprints and how to check one, and how to ask for a correction.
 
 ## API
@@ -47,6 +48,7 @@ Meme-token traders watch "smart money", but most lists of smart wallets are full
 | `GET /api/fingerprints` | The daily list fingerprints (date, SHA-256, Solana signature or null, explorer link) and today's hash | 0 |
 | `GET /api/track-record` | The track-record test result | 0 |
 | `GET /api/copy-check` | "If you'd copied them": aggregates per delay, method, limits, sample, request counts | 0 (the job runs after each update; see below) |
+| `GET /api/since-published` | "Since we published it": headline, by list, by wallet, every pick (percentage changes only), method, limits | 0 (the job runs once a day; see below) |
 | `GET /api/leaderboard?date=YYYY-MM-DD` | The exact text hashed for that date's fingerprint (see Verifying records) | 0 |
 | `GET /api/status`, `/api/health` | Update progress and freshness | 0 |
 
@@ -117,6 +119,29 @@ Result of the run on the 2026-12-03 list (`data/copy-check.json`): 40 wallet-tok
 Totals are far above medians because a few copied buys multiplied many times; the median is the typical copy. About 60 counted buys per row were still partly held and are valued at the latest price. The run made 565 requests in 256 s: wallet trades 249, token OHLCV minute 204 and hour 74, pool OHLCV minute 15 and hour 2, SOL market chart range 21.
 
 Limits: today's list (survivorship: the wallets are on it because they took profit, which a real-time copier could not know); a sample of 40 pairs leaning toward quieter ones; trades after 180 days not read; hourly candles hide moves within the hour in the 1-day case (minute candles within the minute); fees, slippage and price impact ignored beyond the 2% variant. It describes the past, is not a forecast and is not advice.
+
+### Since we published it
+
+Looking back flatters any list of winners: the wallets were chosen because they
+won. This check only looks forward. A wallet counts from the moment the first
+list naming it was confirmed on Solana (`recordedAt` of that date's fingerprint);
+only buys it made after that moment count. One pick per wallet and token: its
+first buy after publication, paying SOL, USDC or USDT for any other token
+(CoinGecko marks some trades anomalous; those are skipped). The pick's entry is
+the token's USD price in that trade; it is marked against the token's on-chain
+price now, and compared with SOL's price change over the same span (SOL's price
+from the nearest SOL trade within an hour, in the same trade data). Headline
+figures use picks at least 24 hours old. Every token bought counts; none is left
+out after the fact.
+
+It runs once a day after the copy check: one `wallet_trades` read per listed
+wallet (up to 4 pages of 300, newest first) and one price request per 30 tokens,
+about 80 requests on 6 Dec. Only percentage changes are kept
+(`<dataDir>/since-published.json`, replaced each run); the responses are deleted
+when the run ends. First run, 6 Dec 2026, 81 picks old enough to judge by 15
+wallets: median pick +0.1%, SOL over the same spans +6.8%, 38 of 81 beat SOL. One
+wallet made 39 of the 81 picks; the page shows the picks per wallet. Entry is at
+the wallet's own price; a copier pays more (see the copy check).
 
 ### Verifying records
 
