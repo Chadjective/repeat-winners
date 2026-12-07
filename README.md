@@ -179,17 +179,28 @@ Result (`data/track-record.json`, aggregate counts only): repeat winners were to
 
 Corrections: open an issue on this repository. They are reviewed on request, in line with AVOID.NET's right-of-reply practice.
 
-## CoinGecko endpoints used
+## How we use CoinGecko
 
-- `/coins/markets` (category `solana-meme-coins`), `/coins/list?include_platform=true`, `/coins/{id}/market_chart` (daily prices)
-- `/onchain/networks/solana/tokens/{token}/top_traders`
-- `/onchain/networks/solana/tokens/{token}/pools`
-- `/onchain/networks/solana/tokens/{token}/trades`
-- `/onchain/wallets/{wallet}/pnl`, `/onchain/wallets/{wallet}/balances`
-- `/onchain/networks/solana/wallets/{wallet}/trades`
-- `/onchain/networks/solana/tokens/{token}/ohlcv/day` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` (price charts)
-- `/onchain/networks/solana/tokens/{token}/ohlcv/minute|hour` and `/onchain/networks/solana/pools/{pool}/ohlcv/minute|hour` (If you'd copied them: prices at the delayed times, latest price)
-- `/coins/solana/market_chart/range` (hourly SOL price, for the "holding SOL" comparison)
+The list of repeat winners, each wallet's record and every check are built from CoinGecko's on-chain Solana data.
+
+| CoinGecko endpoint | What it gives us |
+|---|---|
+| `/coins/markets?category=solana-meme-coins` | Which meme tokens to look at. |
+| `/coins/list?include_platform=true` | Each coin's Solana token address. |
+| `/onchain/networks/solana/tokens/{token}/top_traders` | The wallets with the largest realized profit on each token: where repeat winners are found. |
+| `/onchain/wallets/{wallet}/pnl and /balances` | Each wallet's wins, losses and holdings. |
+| `/onchain/networks/solana/wallets/{wallet}/trades` | Each wallet's buys and sells: "If you'd copied them", "Since we published it" and alerts. |
+| `/onchain/networks/solana/tokens/{token}/pools and /trades` | Token check: who is buying a token now. |
+| `/onchain/networks/solana/tokens/{token}/ohlcv and pools/{pool}/ohlcv` | Price charts and prices at the delayed times for "If you'd copied them". |
+| `/coins/{id}/market_chart and /market_chart/range` | Daily prices of listed tokens; SOL's price for the "holding SOL" comparison. |
+| `/onchain/simple/networks/solana/token_price/{addresses}` | Today's price of each pick for "Since we published it". |
+
+- **Receipts.** Every figure links to the exact CoinGecko request, when it was made and the SHA-256 fingerprint of the response. API keys travel only in request headers, so receipts are safe to show.
+- **Fresh data.** A response is reused for 1 minute to 12 hours depending on how fast that data changes, and never after 24 hours, as CoinGecko's API terms ask.
+- **Nothing raw is published.** Raw CoinGecko responses are never committed to the repository or offered as downloads; only figures calculated from them are.
+- **Wallets.** Wallets are shown by address only; Repeat Winners never names who owns one.
+
+Data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
 ## Run it
 
