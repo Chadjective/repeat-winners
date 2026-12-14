@@ -27,6 +27,7 @@ import { copyCheckFile, readCopyCheck, runCopyCheck, type CopyCheckResult } from
 import { readSincePublished, runSincePublished, sinceFile, type SincePublishedResult } from "./sincePublished.js";
 import { resultSentence } from "./copyCheck.js";
 import { PostedStore, alertOnce, telegramConfig } from "./telegram.js";
+import { MovesState, movesConfig, movesStep } from "./moves.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
@@ -383,4 +384,29 @@ createServer((req, res) => {
 if (process.env.REPEAT_WINNERS_DISABLE_SCHEDULE !== "1") {
   void scheduledRun();
   setInterval(() => void scheduledRun(), 3600_000);
+}
+
+// Wallet moves: every MOVES_EVERY_HOURS (default 2), post what the wallets on the
+// latest recorded list traded since the last check. Telegram only; nothing on Solana.
+const moves = movesConfig(process.env);
+const movesState = MovesState.inDataDir(s.dataDir);
+let movesRunning = false;
+async function movesTick() {
+  if (!moves || !telegram || !live || movesRunning) return;
+  const date = archive.dates().find((d) => fpStore.list().some((r) => r.date === d && r.recordedAt));
+  const wallets = date ? walletsOf(date) : null;
+  if (!date || !wallets) return;
+  movesRunning = true;
+  try {
+    const out = await movesStep({ cg: live, cfg: telegram, state: movesState, everyMs: moves.everyMs, wallets, listDate: date, log: (m) => console.log(m) });
+    if (out !== "not_due") console.log(`[moves] ${out}`);
+  } catch (e) {
+    console.error("wallet moves check failed (will retry later):", e instanceof Error ? e.message.slice(0, 200) : e);
+  } finally {
+    movesRunning = false;
+  }
+}
+if (process.env.REPEAT_WINNERS_DISABLE_SCHEDULE !== "1" && moves && telegram) {
+  setTimeout(() => void movesTick(), 60_000);
+  setInterval(() => void movesTick(), 10 * 60_000);
 }

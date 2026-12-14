@@ -233,6 +233,8 @@ The live site posts each new daily list to the public channel [t.me/longtailrepe
 
 With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` both set, the server posts one short message to that chat each time it records a new daily list on Solana: the number of wallets, how many were added and dropped since the previous list, up to three new wallets (shortened), and links to the leaderboard and the Solana record. A public channel's `@name` works as the chat id; the bot must be an admin of the channel. Each list is posted once (`telegram-posted.json` in the data directory), and only by the process that recorded it, so a restart never re-posts. A failed post is logged without the token and never stops the update. `REPEAT_WINNERS_DISABLE_TELEGRAM=1` turns it off.
 
+**Wallet moves (every 2 hours).** With the same two variables set, the server also checks the wallets on the latest recorded list every `MOVES_EVERY_HOURS` hours (default 2) and posts which tokens they bought or sold in that window: up to five tokens, by number of wallets, each linked to its token check. A buy is SOL, USDC or USDT paid for another token; a sale is the reverse; anomalous trades are skipped. Quiet windows post nothing. The last window's end is kept in `telegram-moves.json` in the data directory, so a restart neither repeats nor skips one. Nothing is recorded on Solana and the daily list is untouched. One wallet-trades request per listed wallet per window (about 750 a day for 63 wallets). `REPEAT_WINNERS_DISABLE_MOVES=1` turns it off.
+
 ## Attribution and licence
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). MIT licence (`LICENSE`).
