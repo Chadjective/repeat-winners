@@ -227,6 +227,10 @@ Fingerprint recording: `RECORDING_WALLET_SECRET` (the recording wallet's secret 
 
 `engine/` is the shared data engine copied from AVOID Sentinel (`engine/VERSION`), with two additions in `engine/src/coingecko.ts`: `poolOhlcv` (a pool's OHLCV, for the price-chart fallback) and `coinMarketChartRange` (`/coins/{id}/market_chart/range`, hourly SOL prices for the copy check). The Solana recording code follows Sentinel's `sentinel/src/record.ts`.
 
+### Telegram alerts (optional)
+
+With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` both set, the server posts one short message to that chat each time it records a new daily list on Solana: the number of wallets, how many were added and dropped since the previous list, up to three new wallets (shortened), and links to the leaderboard and the Solana record. A public channel's `@name` works as the chat id; the bot must be an admin of the channel. Each list is posted once (`telegram-posted.json` in the data directory), and only by the process that recorded it, so a restart never re-posts. A failed post is logged without the token and never stops the update. `REPEAT_WINNERS_DISABLE_TELEGRAM=1` turns it off.
+
 ## Attribution and licence
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). MIT licence (`LICENSE`).

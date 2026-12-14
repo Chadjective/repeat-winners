@@ -26,6 +26,7 @@ import { FingerprintStore, LeaderboardArchive, MEMO_PREFIX, dailyFingerprint, ke
 import { copyCheckFile, readCopyCheck, runCopyCheck, type CopyCheckResult } from "./copyRun.js";
 import { readSincePublished, runSincePublished, sinceFile, type SincePublishedResult } from "./sincePublished.js";
 import { resultSentence } from "./copyCheck.js";
+import { PostedStore, alertOnce, telegramConfig } from "./telegram.js";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
@@ -61,6 +62,9 @@ if (s.recordingSecret) {
     console.error("RECORDING_WALLET_SECRET is set but is not a JSON array of 64 numbers; fingerprints will be computed but not recorded");
   }
 }
+// Optional Telegram alert for each newly recorded list (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID).
+const telegram = telegramConfig(process.env);
+const postedStore = PostedStore.inDataDir(s.dataDir);
 let fingerprinting = false;
 async function fingerprintStep() {
   if (!results || fingerprinting) return;
@@ -68,6 +72,15 @@ async function fingerprintStep() {
   try {
     const r = await dailyFingerprint({ store: fpStore, view: leaderboardView(results), generatedAt: results.generatedAt, chain, archive });
     if (r.action !== "already_recorded") console.log(`fingerprint ${r.record.date} ${r.record.sha256.slice(0, 16)}…: ${r.action}${r.record.signature ? ` ${r.record.explorerUrl}` : ""}${r.error ? ` (${r.error})` : ""}`);
+    // Telegram: only when this process just recorded the list, so a restart never re-posts.
+    if (r.action === "recorded" || r.action === "confirmed_pending") {
+      const wallets = walletsOf(r.record.date);
+      const prevDate = archive.dates().find((d) => d < r.record.date);
+      if (wallets) {
+        const out = await alertOnce({ date: r.record.date, wallets, previous: prevDate ? walletsOf(prevDate) : null, explorerUrl: r.record.explorerUrl }, telegram, postedStore);
+        if (out !== "skipped") console.log(`telegram alert ${r.record.date}: ${out}`);
+      }
+    }
   } catch (e) {
     console.error("fingerprint step failed (will retry at the next check):", e instanceof Error ? e.message.slice(0, 200) : e);
   } finally {
