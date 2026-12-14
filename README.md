@@ -1,5 +1,7 @@
 # Repeat Winners
 
+*They grip, then peel off clean.* Gecko toes hold on with millions of tiny hairs and let go in milliseconds, leaving nothing behind. Repeat winners trade the same way: in, take profit, out, on token after token.
+
 **Who's in this token?** Paste a Solana token address and see which *repeat winners* (wallets that took profit on several different meme tokens) hold it or traded it, how early they got in, and whether they bought or sold in the last 24 hours and 7 days. Behind it sits a daily list of those wallets with their full record (losses included), what they hold, behaviour labels with counts, and rule-based "Possible insider" markers. Every figure links to the CoinGecko response it came from (endpoint, time fetched, sha256).
 
 Part of the [AVOID.NET](https://avoid.net) family with [Sentinel](https://avoid-sentinel-production.up.railway.app/), [Wallet Hindsight](https://wallet-hindsight-production.up.railway.app/) and [Long Tail Ledger](https://long-tail-ledger-production.up.railway.app/).
